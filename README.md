@@ -1,1 +1,1 @@
-# sidecar
+# The Composable Sidecar
