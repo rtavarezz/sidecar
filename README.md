@@ -10,7 +10,6 @@ TODO
 - [] getBuilder Method for once a builder wins the slot
 - [] getPayload repeatedly until Builder switches
 - [] Fallback mechanism for local block production
-- [] SEQ Tracking mechanism for epochs
 
 
 
