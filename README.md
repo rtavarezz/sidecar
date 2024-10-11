@@ -4,7 +4,7 @@ TODO
 - [x] Registration Method for Rollups on SEQ. This includes fee registration
 - [] Opt out of Epoch Method for Rollups
     - [x] Opt out on SEQ - Storage Part
-    - [] Tracking of Epochs on SEQ + Sidecar
+    - [] Tracking of Epochs on Arcadia + Sidecar
     - [] Tracking of opt-outs on Arcadia when holding the auction
     - [x] Opt-out Action on SEQ 
 - [] getBuilder Method for once a builder wins the slot
