@@ -16,14 +16,6 @@ import (
 	"github.com/ethereum/go-ethereum/log"
 )
 
-type Config struct {
-	PrivateKey ed25519.PrivateKey // signer hex
-
-	URL       string
-	ChainID   ids.ID
-	NetworkID uint32
-}
-
 type SeqClient struct {
 	srpc  *srpc.JSONRPCClient
 	hrpc  *hrpc.JSONRPCClient
@@ -51,16 +43,16 @@ type SeqClient struct {
 	stop chan struct{}
 }
 
-func NewSeqClient(config *Config) (*SeqClient, error) {
-	log.Info("initializing SEQ", "url", config.URL, "chainID", config.ChainID, "sk", config.PrivateKey)
-	hcli := hrpc.NewJSONRPCClient(config.URL)
-	scli := srpc.NewJSONRPCClient(config.URL, config.NetworkID, config.ChainID)
+func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chainID ids.ID) (*SeqClient, error) {
+	log.Info("initializing SEQ", "url", uri, "chainID", ChainID, "sk", PrivateKey)
+	hcli := hrpc.NewJSONRPCClient(uri)
+	scli := srpc.NewJSONRPCClient(uri, networkID, chainID)
 	parser, err := scli.Parser(context.TODO())
 	if err != nil {
 		return nil, err
 	}
 
-	wsCli, err := hrpc.NewWebSocketClient(config.URL, hrpc.DefaultHandshakeTimeout, pubsub.MaxPendingMessages, pubsub.MaxReadMessageSize)
+	wsCli, err := hrpc.NewWebSocketClient(uri, hrpc.DefaultHandshakeTimeout, pubsub.MaxPendingMessages, pubsub.MaxReadMessageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -79,8 +71,8 @@ func NewSeqClient(config *Config) (*SeqClient, error) {
 		Namespace: nil,
 
 		parser:    parser,
-		ChainID:   config.ChainID,
-		NetworkID: uint32(config.NetworkID),
+		ChainID:   chainID,
+		NetworkID: uint32(networkID),
 
 		stop: stopSig,
 	}

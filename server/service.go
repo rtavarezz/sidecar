@@ -112,6 +112,11 @@ type BoostService struct {
 
 	slotUID     *slotUID
 	slotUIDLock sync.Mutex
+
+	optOutCheck  *bool
+	optOutCheckL sync.Mutex
+
+	seq *seq.SeqClient
 }
 
 // NewBoostService created a new BoostService
@@ -125,17 +130,30 @@ func NewBoostService(opts BoostServiceOpts) (*BoostService, error) {
 		return nil, err
 	}
 
-	return &BoostService{
-		listenAddr:    opts.ListenAddr,
-		relays:        opts.Relays,
-		relayMonitors: opts.RelayMonitors,
-		log:           opts.Log,
-		relayCheck:    opts.RelayCheck,
-		relayMinBid:   opts.RelayMinBid,
-		genesisTime:   opts.GenesisTime,
-		bids:          make(map[bidRespKey]bidResp),
-		slotUID:       &slotUID{},
+	seqSiginingKeyBytes, err := hex.DecodeString(config.SeqSigningKey)
+	if err != nil {
+		return nil, err
+	}
+	seqSigningKey := ed25519.PrivateKey(seqSiginingKeyBytes)
+	seqChainID, err := ids.FromString(config.SeqChainID)
+	if err != nil {
+		return nil, err
+	}
 
+	seqCli, err = NewSeqClient(seqSigningKey, config.SeqURI, uint32(config.SeqNetworkID), seqChainID)
+
+	return &BoostService{
+		listenAddr:           opts.ListenAddr,
+		relays:               opts.Relays,
+		relayMonitors:        opts.RelayMonitors,
+		log:                  opts.Log,
+		relayCheck:           opts.RelayCheck,
+		relayMinBid:          opts.RelayMinBid,
+		genesisTime:          opts.GenesisTime,
+		bids:                 make(map[bidRespKey]bidResp),
+		slotUID:              &slotUID{},
+		optOutCheck:          false,
+		seq:                  seqCli,
 		builderSigningDomain: builderSigningDomain,
 		httpClientGetHeader: http.Client{
 			Timeout:       opts.RequestTimeoutGetHeader,
@@ -309,7 +327,7 @@ func (m *BoostService) handleRegisterValidator(w http.ResponseWriter, req *http.
 	m.respondError(w, http.StatusBadGateway, errNoSuccessfulRelayResponse.Error())
 }
 
-// TODO here is where the rollup should check the epoch and then see if they are opted into this epoch
+// TODO here is where the rollup should check the epoch and then see if they are opted out of this epoch
 // TODO if a rollup has already checked for this epoch they shouldn't check again. This is to reduce latency with a cache
 // handleGetHeader requests bids from the relays
 func (m *BoostService) handleGetHeader(w http.ResponseWriter, req *http.Request) {
