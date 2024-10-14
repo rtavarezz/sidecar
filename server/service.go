@@ -327,10 +327,16 @@ func (m *BoostService) handleRegisterValidator(w http.ResponseWriter, req *http.
 	m.respondError(w, http.StatusBadGateway, errNoSuccessfulRelayResponse.Error())
 }
 
-// TODO here is where the rollup should check the epoch and then see if they are opted out of this epoch
-// TODO if a rollup has already checked for this epoch they shouldn't check again. This is to reduce latency with a cache
 // handleGetHeader requests bids from the relays
 func (m *BoostService) handleGetHeader(w http.ResponseWriter, req *http.Request) {
+	// TODO here is where the rollup should check the epoch and then see if they are opted out of this epoch
+	// TODO if a rollup has already checked for this epoch they shouldn't check again. This is to reduce latency with a cache
+	if m.seq.IsExited() {
+		log.Info("no bid received")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
 	vars := mux.Vars(req)
 	slot := vars["slot"]
 	parentHashHex := vars["parent_hash"]

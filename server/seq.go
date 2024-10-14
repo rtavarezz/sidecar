@@ -123,7 +123,7 @@ func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chain
 }
 
 // TODO this first version is only checking if we are exited for the current epoch but this needs to happen ahead of time instead.
-func (s *SeqClient) IsExited() (bool, error) {
+func (s *SeqClient) IsExited() bool {
 	ctx := context.Background()
 
 	s.epochL.Lock()
@@ -133,11 +133,11 @@ func (s *SeqClient) IsExited() (bool, error) {
 
 	for _, exit := range info.Exits {
 		if bytes.Equal(exit.Namespace.s.Namespace) && s.EpochNumber == exit.Epoch {
-			return true, nil
+			return true
 		}
 	}
 
-	return false, nil
+	return false
 }
 
 func (s *SeqClient) CurrentEpoch() uint64 {
