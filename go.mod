@@ -1,10 +1,10 @@
 module github.com/AnomalyFi/anchor
 
-go 1.20
+go 1.21.12
 
 require (
-	github.com/AnomalyFi/hypersdk v0.9.5
-	github.com/AnomalyFi/nodekit-seq v0.9.13
+	github.com/AnomalyFi/hypersdk v0.9.6-anchor.1
+	github.com/AnomalyFi/nodekit-seq v0.9.16-anchor.2
 	github.com/ava-labs/avalanchego v1.11.10
 	github.com/ethereum/go-ethereum v1.13.10
 	github.com/flashbots/go-boost-utils v1.8.0
