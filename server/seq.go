@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"sync"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/AnomalyFi/hypersdk/pubsub"
 	hrpc "github.com/AnomalyFi/hypersdk/rpc"
 	srpc "github.com/AnomalyFi/nodekit-seq/rpc"
+
 	"github.com/ava-labs/avalanchego/ids"
 	"github.com/ethereum/go-ethereum/log"
 )
@@ -126,6 +128,24 @@ func NewSeqClient(config *Config) (*SeqClient, error) {
 	}()
 
 	return &client, nil
+}
+
+// TODO this first version is only checking if we are exited for the current epoch but this needs to happen ahead of time instead.
+func (s *SeqClient) IsExited() (bool, error) {
+	ctx := context.Background()
+
+	s.epochL.Lock()
+	defer s.epochL.Unlock()
+
+	info, err := s.srpc.GetEpochExits(ctx, s.epochNumber)
+
+	for _, exit := range info.Exits {
+		if bytes.Equal(exit.Namespace.s.Namespace) && s.EpochNumber == exit.Epoch {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }
 
 func (s *SeqClient) CurrentEpoch() uint64 {

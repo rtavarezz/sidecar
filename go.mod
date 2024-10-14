@@ -140,6 +140,6 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-//replace github.com/AnomalyFi/nodekit-seq => /home/noah/code/nodekit-seq
+replace github.com/AnomalyFi/nodekit-seq => /home/noah/code/nodekit-seq
 
 //replace github.com/AnomalyFi/hypersdk => /home/noah/code/testl1/hypersdk
