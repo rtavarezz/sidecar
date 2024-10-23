@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"github.com/AnomalyFi/anchor/config"
 	"sync"
 	"time"
 
@@ -36,15 +37,16 @@ type SeqClient struct {
 	Namespace []byte // ChainID bytes
 
 	// SEQ related
-	parser    chain.Parser
-	ChainID   ids.ID
-	NetworkID uint32
+	parser        chain.Parser
+	ChainID       ids.ID
+	NetworkID     uint32
+	BuilderPubKey []byte
 
 	stop chan struct{}
 }
 
 func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chainID ids.ID) (*SeqClient, error) {
-	log.Info("initializing SEQ", "url", uri, "chainID", ChainID, "sk", PrivateKey)
+	log.Info("initializing SEQ", "url", uri, "chainID", chainID, "sk", signer)
 	hcli := hrpc.NewJSONRPCClient(uri)
 	scli := srpc.NewJSONRPCClient(uri, networkID, chainID)
 	parser, err := scli.Parser(context.TODO())
@@ -70,9 +72,10 @@ func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chain
 
 		Namespace: nil,
 
-		parser:    parser,
-		ChainID:   chainID,
-		NetworkID: uint32(networkID),
+		parser:        parser,
+		ChainID:       chainID,
+		NetworkID:     uint32(networkID),
+		BuilderPubKey: nil,
 
 		stop: stopSig,
 	}
@@ -101,6 +104,9 @@ func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chain
 				if blk.Hght%6 == 0 {
 					client.epochL.Lock()
 					client.epochNumber += 1
+					// TODO: getBuilder whenever a new epoch is triggered.
+					// Check below and make sure this is correct.
+					client.BuilderPubKey = client.GetBuilder()
 					client.epochL.Unlock()
 				}
 
@@ -138,6 +144,13 @@ func (s *SeqClient) IsExited() bool {
 	}
 
 	return false
+}
+
+func (s *SeqClient) GetBuilder() []byte {
+	s.epochL.Lock()
+	defer s.epochL.Unlock()
+
+	return s.BuilderPubKey
 }
 
 func (s *SeqClient) CurrentEpoch() uint64 {

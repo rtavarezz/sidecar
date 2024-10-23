@@ -18,20 +18,13 @@ import (
 	"github.com/ava-labs/avalanchego/ids"
 
 	"github.com/AnomalyFi/hypersdk/chain"
-	"github.com/AnomalyFi/hypersdk/crypto/ed25519"
-	"github.com/AnomalyFi/hypersdk/rpc"
-	"github.com/AnomalyFi/hypersdk/utils"
-	"github.com/AnomalyFi/nodekit-seq/actions"
-	"github.com/AnomalyFi/nodekit-seq/auth"
 	"github.com/AnomalyFi/nodekit-seq/consts"
 	"github.com/AnomalyFi/nodekit-seq/genesis"
 
 	"github.com/AnomalyFi/anchor/config"
-	builderApi "github.com/attestantio/go-builder-client/api"
 	builderApiV1 "github.com/attestantio/go-builder-client/api/v1"
 	builderSpec "github.com/attestantio/go-builder-client/spec"
 	eth2ApiV1Bellatrix "github.com/attestantio/go-eth2-client/api/v1/bellatrix"
-	eth2ApiV1Deneb "github.com/attestantio/go-eth2-client/api/v1/deneb"
 	"github.com/attestantio/go-eth2-client/spec/phase0"
 	"github.com/flashbots/go-boost-utils/ssz"
 	"github.com/flashbots/go-boost-utils/types"
@@ -200,7 +193,7 @@ func (m *BoostService) getRouter() http.Handler {
 
 	r.HandleFunc(pathStatus, m.handleStatus).Methods(http.MethodGet)
 	r.HandleFunc(pathRegisterValidator, m.handleRegisterValidator).Methods(http.MethodPost)
-	r.HandleFunc(pathGetHeader, m.handleGetHeader).Methods(http.MethodGet)
+	//r.HandleFunc(pathGetHeader, m.handleGetHeader).Methods(http.MethodGet)
 	r.HandleFunc(pathGetPayload, m.handleGetPayload).Methods(http.MethodPost)
 	r.HandleFunc(pathGetOPPayload, m.handleOPGetPayload).Methods(http.MethodGet)
 
@@ -327,6 +320,7 @@ func (m *BoostService) handleRegisterValidator(w http.ResponseWriter, req *http.
 	m.respondError(w, http.StatusBadGateway, errNoSuccessfulRelayResponse.Error())
 }
 
+<<<<<<< Updated upstream
 // handleGetHeader requests bids from the relays
 func (m *BoostService) handleGetHeader(w http.ResponseWriter, req *http.Request) {
 	// TODO here is where the rollup should check the epoch and then see if they are opted out of this epoch
@@ -681,33 +675,40 @@ func (m *BoostService) processDenebPayload(w http.ResponseWriter, req *http.Requ
 
 	m.respondOK(w, result)
 }
+=======
+// TODO: needs DB to track epoch exits.
+func (m *BoostService) handleEpochOptOut(w http.ResponseWriter, req *http.Request) {}
+>>>>>>> Stashed changes
 
+// TODO: work on handleGetPayload with req/resp.
 func (m *BoostService) handleGetPayload(w http.ResponseWriter, req *http.Request) {
-	log := m.log.WithField("method", "getPayload")
-	log.Debug("getPayload request starts")
-
-	// Read the body first, so we can log it later on error
-	// body, err := io.ReadAll(req.Body)
-	// if err != nil {
-	// 	log.WithError(err).Error("could not read body of request from the beacon node")
-	// 	m.respondError(w, http.StatusBadRequest, err.Error())
-	// 	return
-	// }
-
-	// Decode the body now
-	payload := new(eth2ApiV1Deneb.SignedBlindedBeaconBlock)
-	// if err := DecodeJSON(bytes.NewReader(body), payload); err != nil {
-	// 	log.Debug("could not decode Deneb request payload, attempting to decode body into Capella payload")
-	// 	payload := new(eth2ApiV1Capella.SignedBlindedBeaconBlock)
-	// 	if err := DecodeJSON(bytes.NewReader(body), payload); err != nil {
-	// 		log.WithError(err).WithField("body", string(body)).Error("could not decode request payload from the beacon-node (signed blinded beacon block)")
-	// 		m.respondError(w, http.StatusBadRequest, err.Error())
-	// 		return
-	// 	}
-	// 	m.processCapellaPayload(w, req, log, payload, body)
-	// 	return
-	// }
-	m.processDenebPayload(w, req, log, payload)
+	//log := m.log.WithField("method", "getPayload")
+	//log.Debug("getPayload request starts")
+	//
+	//// Read the body first, so we can log it later on error
+	//body, err := io.ReadAll(req.Body)
+	//if err != nil {
+	//	log.WithError(err).Error("could not read body of request from the beacon node")
+	//	m.respondError(w, http.StatusBadRequest, err.Error())
+	//	return
+	//}
+	//
+	//// Decode the body now
+	//payload := new(common.VersionedSignedBlindedBeaconBlock)
+	//if err := json.NewDecoder(bytes.NewReader(body)).Decode(payload); err != nil {
+	//	log.WithError(err).Warn("failed to decode getPayload request")
+	//	api.RespondError(w, http.StatusBadRequest, "failed to decode payload")
+	//	return
+	//}
+	//
+	//// Take time after the decoding, and add to logging
+	//decodeTime := time.Now().UTC()
+	//slot, err := payload.Slot()
+	//if err != nil {
+	//	log.WithError(err).Warn("failed to get payload slot")
+	//	api.RespondError(w, http.StatusBadRequest, "failed to get payload slot")
+	//	return
+	//}
 }
 
 func (m *BoostService) handleOPGetPayload(w http.ResponseWriter, req *http.Request) {
@@ -927,85 +928,85 @@ type SEQResponse struct {
 }
 
 func (m *BoostService) GetSEQTransaction(args SubmitMsgTxArgs) ([]*chain.Transaction, error) {
-
-	ctx := context.Background()
-
-	chainId, err := ids.FromString(args.ChainId)
-	if err != nil {
-		return nil, err
-	}
-
-	endpoint := "fun"
-
-	if err != nil {
-		fmt.Errorf("error with id from string", "err", err)
-	}
-
-	//tcli := trpc.NewJSONRPCClient(endpoint, 1337, chainId)
-
-	cli := rpc.NewJSONRPCClient(endpoint)
-
-	unitPrices, err := cli.UnitPrices(ctx, true)
-
-	if err != nil {
-		return nil, err
-	}
-
-	parser := m.ServerParser(ctx, args.NetworkID, chainId)
-
-	priv, err := ed25519.HexToKey(
-		"323b1d8f4eed5f0da9da93071b034f2dce9d2d22692c172f3cb252a64ddfafd01b057de320297c29ad0c1f589ea216869cf1938d88c9fbd70d6748323dbf2fa7", //nolint:lll
-	)
-	factory := auth.NewED25519Factory(priv)
-
-	tpriv, err := ed25519.GeneratePrivateKey()
-	if err != nil {
-		return nil, err
-	}
-
-	trsender := tpriv.PublicKey()
-	action := &actions.SequencerMsg{
-		FromAddress: trsender,
-		Data:        args.Data,
-		ChainId:     args.SecondaryChainId,
-	}
-
-	maxUnits, err := chain.EstimateMaxUnits(parser.Rules(time.Now().UnixMilli()), action, factory, nil)
-	if err != nil {
-		return nil, err
-	}
-	maxFee, err := chain.MulSum(unitPrices, maxUnits)
-	if err != nil {
-		return nil, err
-	}
-
-	now := time.Now().UnixMilli()
-	rules := parser.Rules(now)
-
-	base := &chain.Base{
-		Timestamp: utils.UnixRMilli(now, rules.GetValidityWindow()),
-		ChainID:   chainId,
-		MaxFee:    maxFee,
-	}
-
-	// Build transaction
-	actionRegistry, authRegistry := parser.Registry()
-	tx := chain.NewTx(base, nil, action, false)
-	tx, err = tx.Sign(factory, actionRegistry, authRegistry)
-	if err != nil {
-		return nil, fmt.Errorf("%w: failed to sign transaction", err)
-	}
-
-	// TODO above is new!
-
-	if err := tx.AuthAsyncVerify()(); err != nil {
-		return nil, err
-	}
-
-	ret := []*chain.Transaction{tx}
-
-	return ret, nil
-
+	//
+	//	ctx := context.Background()
+	//
+	//	chainId, err := ids.FromString(args.ChainId)
+	//	if err != nil {
+	//		return nil, err
+	//	}
+	//
+	//	endpoint := "fun"
+	//
+	//	if err != nil {
+	//		fmt.Errorf("error with id from string", "err", err)
+	//	}
+	//
+	//	//tcli := trpc.NewJSONRPCClient(endpoint, 1337, chainId)
+	//
+	//	cli := rpc.NewJSONRPCClient(endpoint)
+	//
+	//	unitPrices, err := cli.UnitPrices(ctx, true)
+	//
+	//	if err != nil {
+	//		return nil, err
+	//	}
+	//
+	//	parser := m.ServerParser(ctx, args.NetworkID, chainId)
+	//
+	//	priv, err := ed25519.HexToKey(
+	//		"323b1d8f4eed5f0da9da93071b034f2dce9d2d22692c172f3cb252a64ddfafd01b057de320297c29ad0c1f589ea216869cf1938d88c9fbd70d6748323dbf2fa7", //nolint:lll
+	//	)
+	//	factory := auth.NewED25519Factory(priv)
+	//
+	//	tpriv, err := ed25519.GeneratePrivateKey()
+	//	if err != nil {
+	//		return nil, err
+	//	}
+	//
+	//	trsender := tpriv.PublicKey()
+	//	action := &actions.SequencerMsg{
+	//		FromAddress: trsender,
+	//		Data:        args.Data,
+	//		ChainId:     args.SecondaryChainId,
+	//	}
+	//
+	//	maxUnits, err := chain.EstimateMaxUnits(parser.Rules(time.Now().UnixMilli()), action, factory, nil)
+	//	if err != nil {
+	//		return nil, err
+	//	}
+	//	maxFee, err := chain.MulSum(unitPrices, maxUnits)
+	//	if err != nil {
+	//		return nil, err
+	//	}
+	//
+	//	now := time.Now().UnixMilli()
+	//	rules := parser.Rules(now)
+	//
+	//	base := &chain.Base{
+	//		Timestamp: utils.UnixRMilli(now, rules.GetValidityWindow()),
+	//		ChainID:   chainId,
+	//		MaxFee:    maxFee,
+	//	}
+	//
+	//	// Build transaction
+	//	actionRegistry, authRegistry := parser.Registry()
+	//	tx := chain.NewTx(base, nil, action, false)
+	//	tx, err = tx.Sign(factory, actionRegistry, authRegistry)
+	//	if err != nil {
+	//		return nil, fmt.Errorf("%w: failed to sign transaction", err)
+	//	}
+	//
+	//	// TODO above is new!
+	//
+	//	if err := tx.AuthAsyncVerify()(); err != nil {
+	//		return nil, err
+	//	}
+	//
+	//	ret := []*chain.Transaction{tx}
+	//
+	//	return ret, nil
+	//
 }
 
 // CheckRelays sends a request to each one of the relays previously registered to get their status
