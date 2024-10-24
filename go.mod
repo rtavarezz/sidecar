@@ -4,7 +4,7 @@ go 1.21.12
 
 require (
 	github.com/AnomalyFi/hypersdk v0.9.6-anchor.4
-	github.com/AnomalyFi/nodekit-seq v0.9.16-anchor.2
+	github.com/AnomalyFi/nodekit-seq v0.9.17-sidecar.1
 	github.com/ava-labs/avalanchego v1.11.10
 	github.com/ethereum/go-ethereum v1.13.14
 	github.com/flashbots/go-boost-utils v1.8.1
@@ -139,6 +139,6 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/AnomalyFi/nodekit-seq => /Users/rtavarez/nodekit-seq
+//replace github.com/AnomalyFi/nodekit-seq => github.com/AnomalyFi/nodekit-seq@v0.9.17-sidecar.1
 
 //replace github.com/AnomalyFi/hypersdk => /home/noah/code/testl1/hypersdk
