@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"github.com/AnomalyFi/anchor/config"
 	"sync"
 	"time"
 
@@ -68,7 +67,7 @@ func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chain
 		srpc:   scli,
 		hrpc:   hcli,
 		wsCli:  wsCli,
-		signer: config.PrivateKey,
+		signer: signer,
 
 		Namespace: nil,
 
@@ -134,11 +133,14 @@ func (s *SeqClient) IsExited() bool {
 
 	s.epochL.Lock()
 	defer s.epochL.Unlock()
-
-	info, err := s.srpc.GetEpochExits(ctx, s.epochNumber)
-
+	currEpoch := s.CurrentEpoch()
+	info, err := s.srpc.GetEpochExits(ctx, currEpoch)
+	if err != nil {
+		log.Error("unable to get epoch exits", "err", err)
+		return false
+	}
 	for _, exit := range info.Exits {
-		if bytes.Equal(exit.Namespace.s.Namespace) && s.EpochNumber == exit.Epoch {
+		if bytes.Equal(exit.Namespace, s.Namespace) && currEpoch == exit.Epoch {
 			return true
 		}
 	}
@@ -182,8 +184,9 @@ func (s *SeqClient) NextProposer(ctx context.Context) *hrpc.NextProposerReply {
 	return s.proposer
 }
 
+// TODO: needs height passed as arg in hypersdk func below
 func (s *SeqClient) nextProposer(ctx context.Context) (*hrpc.NextProposerReply, error) {
-	return s.hrpc.NextProposer(ctx)
+	return s.hrpc.NextProposer(ctx, uint64(0))
 }
 
 // func (s *SeqClient) GenerateSeqTxsFromEthRaws(ctx context.Context, ethTxs []hexutil.Bytes) ([]*chain.Transaction, error) {

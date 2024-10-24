@@ -2,10 +2,11 @@ package server
 
 import (
 	"context"
-	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ethereum/go-ethereum/log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 	"github.com/ava-labs/avalanchego/ids"
 
 	"github.com/AnomalyFi/hypersdk/chain"
+	"github.com/AnomalyFi/hypersdk/crypto/ed25519"
 	"github.com/AnomalyFi/nodekit-seq/consts"
 	"github.com/AnomalyFi/nodekit-seq/genesis"
 
@@ -109,7 +111,7 @@ type BoostService struct {
 	optOutCheck  *bool
 	optOutCheckL sync.Mutex
 
-	seq *seq.SeqClient
+	seq *SeqClient
 }
 
 // NewBoostService created a new BoostService
@@ -133,7 +135,12 @@ func NewBoostService(opts BoostServiceOpts) (*BoostService, error) {
 		return nil, err
 	}
 
-	seqCli, err = NewSeqClient(seqSigningKey, config.SeqURI, uint32(config.SeqNetworkID), seqChainID)
+	seqCli, err := NewSeqClient(seqSigningKey, config.SeqURI, uint32(config.SeqNetworkID), seqChainID)
+	if err != nil {
+		return nil, err
+	}
+
+	optOut := false
 
 	return &BoostService{
 		listenAddr:           opts.ListenAddr,
@@ -145,7 +152,7 @@ func NewBoostService(opts BoostServiceOpts) (*BoostService, error) {
 		genesisTime:          opts.GenesisTime,
 		bids:                 make(map[bidRespKey]bidResp),
 		slotUID:              &slotUID{},
-		optOutCheck:          false,
+		optOutCheck:          &optOut,
 		seq:                  seqCli,
 		builderSigningDomain: builderSigningDomain,
 		httpClientGetHeader: http.Client{
@@ -193,9 +200,9 @@ func (m *BoostService) getRouter() http.Handler {
 
 	r.HandleFunc(pathStatus, m.handleStatus).Methods(http.MethodGet)
 	r.HandleFunc(pathRegisterValidator, m.handleRegisterValidator).Methods(http.MethodPost)
-	//r.HandleFunc(pathGetHeader, m.handleGetHeader).Methods(http.MethodGet)
+	r.HandleFunc(pathGetHeader, m.handleRollupOptOut).Methods(http.MethodGet)
 	r.HandleFunc(pathGetPayload, m.handleGetPayload).Methods(http.MethodPost)
-	r.HandleFunc(pathGetOPPayload, m.handleOPGetPayload).Methods(http.MethodGet)
+	//r.HandleFunc(pathGetOPPayload, m.handleOPGetPayload).Methods(http.MethodGet)
 
 	r.Use(mux.CORSMethodMiddleware(r))
 	loggedRouter := httplogger.LoggingMiddlewareLogrus(m.log, r)
@@ -320,9 +327,8 @@ func (m *BoostService) handleRegisterValidator(w http.ResponseWriter, req *http.
 	m.respondError(w, http.StatusBadGateway, errNoSuccessfulRelayResponse.Error())
 }
 
-<<<<<<< Updated upstream
 // handleGetHeader requests bids from the relays
-func (m *BoostService) handleGetHeader(w http.ResponseWriter, req *http.Request) {
+func (m *BoostService) handleRollupOptOut(w http.ResponseWriter, req *http.Request) {
 	// TODO here is where the rollup should check the epoch and then see if they are opted out of this epoch
 	// TODO if a rollup has already checked for this epoch they shouldn't check again. This is to reduce latency with a cache
 	if m.seq.IsExited() {
@@ -330,7 +336,6 @@ func (m *BoostService) handleGetHeader(w http.ResponseWriter, req *http.Request)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-
 	vars := mux.Vars(req)
 	slot := vars["slot"]
 	parentHashHex := vars["parent_hash"]
@@ -535,382 +540,376 @@ func (m *BoostService) handleGetHeader(w http.ResponseWriter, req *http.Request)
 	m.respondOK(w, &result.response)
 }
 
-func (m *BoostService) processDenebPayload(w http.ResponseWriter, req *http.Request, log *logrus.Entry, blindedBlock *eth2ApiV1Deneb.SignedBlindedBeaconBlock) {
-	// Get the currentSlotUID for this slot
-	currentSlotUID := ""
-	m.slotUIDLock.Lock()
-	if m.slotUID.slot == uint64(blindedBlock.Message.Slot) {
-		currentSlotUID = m.slotUID.uid.String()
-	} else {
-		log.Warnf("latest slotUID is for slot %d rather than payload slot %d", m.slotUID.slot, blindedBlock.Message.Slot)
-	}
-	m.slotUIDLock.Unlock()
-	//TODO new stuff here?
+// TODO: believe below func can be removed
+//func (m *BoostService) processDenebPayload(w http.ResponseWriter, req *http.Request, log *logrus.Entry, blindedBlock *eth2ApiV1Deneb.SignedBlindedBeaconBlock) {
+//	// Get the currentSlotUID for this slot
+//	currentSlotUID := ""
+//	m.slotUIDLock.Lock()
+//	if m.slotUID.slot == uint64(blindedBlock.Message.Slot) {
+//		currentSlotUID = m.slotUID.uid.String()
+//	} else {
+//		log.Warnf("latest slotUID is for slot %d rather than payload slot %d", m.slotUID.slot, blindedBlock.Message.Slot)
+//	}
+//	m.slotUIDLock.Unlock()
+//	//TODO new stuff here?
+//
+//	// Prepare logger
+//	ua := UserAgent(req.Header.Get("User-Agent"))
+//	log = log.WithFields(logrus.Fields{
+//		"ua":         ua,
+//		"slot":       blindedBlock.Message.Slot,
+//		"blockHash":  blindedBlock.Message.Body.ExecutionPayloadHeader.BlockHash.String(),
+//		"parentHash": blindedBlock.Message.Body.ExecutionPayloadHeader.ParentHash.String(),
+//		"slotUID":    currentSlotUID,
+//	})
+//
+//	// Log how late into the slot the request starts
+//	slotStartTimestamp := m.genesisTime + uint64(blindedBlock.Message.Slot)*config.SlotTimeSec
+//	msIntoSlot := uint64(time.Now().UTC().UnixMilli()) - slotStartTimestamp*1000
+//	log.WithFields(logrus.Fields{
+//		"genesisTime": m.genesisTime,
+//		"slotTimeSec": config.SlotTimeSec,
+//		"msIntoSlot":  msIntoSlot,
+//	}).Infof("submitBlindedBlock request start - %d milliseconds into slot %d", msIntoSlot, blindedBlock.Message.Slot)
+//
+//	// Get the bid!
+//	bidKey := bidRespKey{slot: uint64(blindedBlock.Message.Slot), blockHash: blindedBlock.Message.Body.ExecutionPayloadHeader.BlockHash.String()}
+//	m.bidsLock.Lock()
+//	originalBid := m.bids[bidKey]
+//	m.bidsLock.Unlock()
+//	if originalBid.response.IsEmpty() {
+//		log.Error("no bid for this getPayload payload found, was getHeader called before?")
+//	} else if len(originalBid.relays) == 0 {
+//		log.Warn("bid found but no associated relays")
+//	}
+//
+//	// Add request headers
+//	headers := map[string]string{HeaderKeySlotUID: currentSlotUID}
+//
+//	// Prepare for requests
+//	var wg sync.WaitGroup
+//	var mu sync.Mutex
+//	result := new(builderApi.VersionedSubmitBlindedBlockResponse)
+//
+//	// Prepare the request context, which will be cancelled after the first successful response from a relay
+//	requestCtx, requestCtxCancel := context.WithCancel(context.Background())
+//	defer requestCtxCancel()
+//
+//	for _, relay := range m.relays {
+//		wg.Add(1)
+//		go func(relay RelayEntry) {
+//			defer wg.Done()
+//			url := relay.GetURI(pathGetPayload)
+//			log := log.WithField("url", url)
+//			log.Debug("calling getPayload")
+//
+//			responsePayload := new(builderApi.VersionedSubmitBlindedBlockResponse)
+//			_, err := SendHTTPRequestWithRetries(requestCtx, m.httpClientGetPayload, http.MethodPost, url, ua, headers, blindedBlock, responsePayload, m.requestMaxRetries, log)
+//			if err != nil {
+//				if errors.Is(requestCtx.Err(), context.Canceled) {
+//					log.Info("request was cancelled") // this is expected, if payload has already been received by another relay
+//				} else {
+//					log.WithError(err).Error("error making request to relay")
+//				}
+//				return
+//			}
+//
+//			if getPayloadResponseIsEmpty(responsePayload) {
+//				log.Error("response with empty data!")
+//				return
+//			}
+//
+//			payload := responsePayload.Deneb.ExecutionPayload
+//			blobs := responsePayload.Deneb.BlobsBundle
+//
+//			// Ensure the response blockhash matches the request
+//			if blindedBlock.Message.Body.ExecutionPayloadHeader.BlockHash != payload.BlockHash {
+//				log.WithFields(logrus.Fields{
+//					"responseBlockHash": payload.BlockHash.String(),
+//				}).Error("requestBlockHash does not equal responseBlockHash")
+//				return
+//			}
+//
+//			commitments := blindedBlock.Message.Body.BlobKZGCommitments
+//			// Ensure that blobs are valid and matches the request
+//			if len(commitments) != len(blobs.Blobs) || len(commitments) != len(blobs.Commitments) || len(commitments) != len(blobs.Proofs) {
+//				log.WithFields(logrus.Fields{
+//					"requestBlobCommitments":  len(commitments),
+//					"responseBlobs":           len(blobs.Blobs),
+//					"responseBlobCommitments": len(blobs.Commitments),
+//					"responseBlobProofs":      len(blobs.Proofs),
+//				}).Error("block KZG commitment length does not equal responseBlobs length")
+//				return
+//			}
+//
+//			for i, commitment := range commitments {
+//				if commitment != blobs.Commitments[i] {
+//					log.WithFields(logrus.Fields{
+//						"requestBlobCommitment":  commitment.String(),
+//						"responseBlobCommitment": blobs.Commitments[i].String(),
+//						"index":                  i,
+//					}).Error("requestBlobCommitment does not equal responseBlobCommitment")
+//					return
+//				}
+//			}
+//
+//			// Lock before accessing the shared payload
+//			mu.Lock()
+//			defer mu.Unlock()
+//
+//			if requestCtx.Err() != nil { // request has been cancelled (or deadline exceeded)
+//				return
+//			}
+//
+//			// Received successful response. Now cancel other requests and return immediately
+//			requestCtxCancel()
+//			*result = *responsePayload
+//			log.Info("received payload from relay")
+//		}(relay)
+//	}
+//
+//	// Wait for all requests to complete...
+//	wg.Wait()
+//
+//	// If no payload has been received from relay, log loudly about withholding!
+//	if getPayloadResponseIsEmpty(result) {
+//		originRelays := RelayEntriesToStrings(originalBid.relays)
+//		log.WithField("relaysWithBid", strings.Join(originRelays, ", ")).Error("no payload received from relay!")
+//		m.respondError(w, http.StatusBadGateway, errNoSuccessfulRelayResponse.Error())
+//		return
+//	}
+//
+//	m.respondOK(w, result)
+//}
 
-	// Prepare logger
-	ua := UserAgent(req.Header.Get("User-Agent"))
-	log = log.WithFields(logrus.Fields{
-		"ua":         ua,
-		"slot":       blindedBlock.Message.Slot,
-		"blockHash":  blindedBlock.Message.Body.ExecutionPayloadHeader.BlockHash.String(),
-		"parentHash": blindedBlock.Message.Body.ExecutionPayloadHeader.ParentHash.String(),
-		"slotUID":    currentSlotUID,
-	})
-
-	// Log how late into the slot the request starts
-	slotStartTimestamp := m.genesisTime + uint64(blindedBlock.Message.Slot)*config.SlotTimeSec
-	msIntoSlot := uint64(time.Now().UTC().UnixMilli()) - slotStartTimestamp*1000
-	log.WithFields(logrus.Fields{
-		"genesisTime": m.genesisTime,
-		"slotTimeSec": config.SlotTimeSec,
-		"msIntoSlot":  msIntoSlot,
-	}).Infof("submitBlindedBlock request start - %d milliseconds into slot %d", msIntoSlot, blindedBlock.Message.Slot)
-
-	// Get the bid!
-	bidKey := bidRespKey{slot: uint64(blindedBlock.Message.Slot), blockHash: blindedBlock.Message.Body.ExecutionPayloadHeader.BlockHash.String()}
-	m.bidsLock.Lock()
-	originalBid := m.bids[bidKey]
-	m.bidsLock.Unlock()
-	if originalBid.response.IsEmpty() {
-		log.Error("no bid for this getPayload payload found, was getHeader called before?")
-	} else if len(originalBid.relays) == 0 {
-		log.Warn("bid found but no associated relays")
-	}
-
-	// Add request headers
-	headers := map[string]string{HeaderKeySlotUID: currentSlotUID}
-
-	// Prepare for requests
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	result := new(builderApi.VersionedSubmitBlindedBlockResponse)
-
-	// Prepare the request context, which will be cancelled after the first successful response from a relay
-	requestCtx, requestCtxCancel := context.WithCancel(context.Background())
-	defer requestCtxCancel()
-
-	for _, relay := range m.relays {
-		wg.Add(1)
-		go func(relay RelayEntry) {
-			defer wg.Done()
-			url := relay.GetURI(pathGetPayload)
-			log := log.WithField("url", url)
-			log.Debug("calling getPayload")
-
-			responsePayload := new(builderApi.VersionedSubmitBlindedBlockResponse)
-			_, err := SendHTTPRequestWithRetries(requestCtx, m.httpClientGetPayload, http.MethodPost, url, ua, headers, blindedBlock, responsePayload, m.requestMaxRetries, log)
-			if err != nil {
-				if errors.Is(requestCtx.Err(), context.Canceled) {
-					log.Info("request was cancelled") // this is expected, if payload has already been received by another relay
-				} else {
-					log.WithError(err).Error("error making request to relay")
-				}
-				return
-			}
-
-			if getPayloadResponseIsEmpty(responsePayload) {
-				log.Error("response with empty data!")
-				return
-			}
-
-			payload := responsePayload.Deneb.ExecutionPayload
-			blobs := responsePayload.Deneb.BlobsBundle
-
-			// Ensure the response blockhash matches the request
-			if blindedBlock.Message.Body.ExecutionPayloadHeader.BlockHash != payload.BlockHash {
-				log.WithFields(logrus.Fields{
-					"responseBlockHash": payload.BlockHash.String(),
-				}).Error("requestBlockHash does not equal responseBlockHash")
-				return
-			}
-
-			commitments := blindedBlock.Message.Body.BlobKZGCommitments
-			// Ensure that blobs are valid and matches the request
-			if len(commitments) != len(blobs.Blobs) || len(commitments) != len(blobs.Commitments) || len(commitments) != len(blobs.Proofs) {
-				log.WithFields(logrus.Fields{
-					"requestBlobCommitments":  len(commitments),
-					"responseBlobs":           len(blobs.Blobs),
-					"responseBlobCommitments": len(blobs.Commitments),
-					"responseBlobProofs":      len(blobs.Proofs),
-				}).Error("block KZG commitment length does not equal responseBlobs length")
-				return
-			}
-
-			for i, commitment := range commitments {
-				if commitment != blobs.Commitments[i] {
-					log.WithFields(logrus.Fields{
-						"requestBlobCommitment":  commitment.String(),
-						"responseBlobCommitment": blobs.Commitments[i].String(),
-						"index":                  i,
-					}).Error("requestBlobCommitment does not equal responseBlobCommitment")
-					return
-				}
-			}
-
-			// Lock before accessing the shared payload
-			mu.Lock()
-			defer mu.Unlock()
-
-			if requestCtx.Err() != nil { // request has been cancelled (or deadline exceeded)
-				return
-			}
-
-			// Received successful response. Now cancel other requests and return immediately
-			requestCtxCancel()
-			*result = *responsePayload
-			log.Info("received payload from relay")
-		}(relay)
-	}
-
-	// Wait for all requests to complete...
-	wg.Wait()
-
-	// If no payload has been received from relay, log loudly about withholding!
-	if getPayloadResponseIsEmpty(result) {
-		originRelays := RelayEntriesToStrings(originalBid.relays)
-		log.WithField("relaysWithBid", strings.Join(originRelays, ", ")).Error("no payload received from relay!")
-		m.respondError(w, http.StatusBadGateway, errNoSuccessfulRelayResponse.Error())
-		return
-	}
-
-	m.respondOK(w, result)
-}
-=======
-// TODO: needs DB to track epoch exits.
-func (m *BoostService) handleEpochOptOut(w http.ResponseWriter, req *http.Request) {}
->>>>>>> Stashed changes
-
-// TODO: work on handleGetPayload with req/resp.
 func (m *BoostService) handleGetPayload(w http.ResponseWriter, req *http.Request) {
-	//log := m.log.WithField("method", "getPayload")
-	//log.Debug("getPayload request starts")
-	//
-	//// Read the body first, so we can log it later on error
-	//body, err := io.ReadAll(req.Body)
-	//if err != nil {
-	//	log.WithError(err).Error("could not read body of request from the beacon node")
-	//	m.respondError(w, http.StatusBadRequest, err.Error())
-	//	return
-	//}
-	//
-	//// Decode the body now
-	//payload := new(common.VersionedSignedBlindedBeaconBlock)
-	//if err := json.NewDecoder(bytes.NewReader(body)).Decode(payload); err != nil {
-	//	log.WithError(err).Warn("failed to decode getPayload request")
-	//	api.RespondError(w, http.StatusBadRequest, "failed to decode payload")
-	//	return
-	//}
-	//
-	//// Take time after the decoding, and add to logging
-	//decodeTime := time.Now().UTC()
-	//slot, err := payload.Slot()
-	//if err != nil {
-	//	log.WithError(err).Warn("failed to get payload slot")
-	//	api.RespondError(w, http.StatusBadRequest, "failed to get payload slot")
-	//	return
-	//}
-}
-
-func (m *BoostService) handleOPGetPayload(w http.ResponseWriter, req *http.Request) {
 	log := m.log.WithField("method", "getPayload")
 	log.Debug("getPayload request starts")
 
-	vars := mux.Vars(req)
-	parentHashHex := vars["parent_hash"]
+	// Read the body first, so we can log it later on error
+	// body, err := io.ReadAll(req.Body)
+	// if err != nil {
+	// 	log.WithError(err).Error("could not read body of request from the beacon node")
+	// 	m.respondError(w, http.StatusBadRequest, err.Error())
+	// 	return
+	// }
 
-	ua := UserAgent(req.Header.Get("User-Agent"))
-
-	if len(parentHashHex) != 66 {
-		m.respondError(w, http.StatusBadRequest, errInvalidHash.Error())
-		return
-	}
-
-	// Prepare relay responses
-	result := opBidResp{}                         // the final response, containing the highest bid (if any)
-	relays := make(map[BlockHashHex][]RelayEntry) // relays that sent the bid for a specific blockHash
-
-	// Call the relays
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	for _, relay := range m.relays {
-		wg.Add(1)
-		go func(relay RelayEntry) {
-			defer wg.Done()
-			path := fmt.Sprintf("/eth/v1/builder/get_payload/%s", parentHashHex)
-			url := relay.GetURI(path)
-			log := log.WithField("url", url)
-			responsePayload := new(OPBid)
-			code, err := SendHTTPRequest(context.Background(), m.httpClientOPGetPayload, http.MethodGet, url, ua, nil, nil, responsePayload)
-			if err != nil {
-				log.WithError(err).Warn("error making request to relay")
-				return
-			}
-
-			if code == http.StatusNoContent {
-				log.Debug("no-content response")
-				return
-			}
-
-			// Skip if payload is empty
-			if responsePayload.IsEmpty() {
-				return
-			}
-
-			// Getting the bid info will check if there are missing fields in the response
-			bidInfo := bidInfo{
-				blockHash:   phase0.Hash32(responsePayload.Payload.BlockHash),
-				parentHash:  phase0.Hash32(responsePayload.Payload.ParentHash),
-				blockNumber: uint64(responsePayload.Payload.BlockNumber),
-				value:       responsePayload.Value,
-
-				// ignored fields:
-				// txRoot
-				// pubkey
-			}
-
-			if phase0.Hash32(responsePayload.Payload.BlockHash) == nilHash {
-				log.Warn("relay responded with empty block hash")
-				return
-			}
-
-			valueEth := weiBigIntToEthBigFloat(responsePayload.Value.ToBig())
-			log = log.WithFields(logrus.Fields{
-				"blockNumber": bidInfo.blockNumber,
-				"blockHash":   bidInfo.blockHash.String(),
-				"value":       valueEth.Text('f', 18),
-			})
-
-			// if relay.PublicKey.String() != bidInfo.pubkey.String() {
-			// 	log.Errorf("bid pubkey mismatch. expected: %s - got: %s", relay.PublicKey.String(), bidInfo.pubkey.String())
-			// 	return
-			// }
-
-			// // Verify the relay signature in the relay response
-			// if !config.SkipRelaySignatureCheck {
-			// 	ok, err := checkRelaySignature(responsePayload, m.builderSigningDomain, relay.PublicKey)
-			// 	if err != nil {
-			// 		log.WithError(err).Error("error verifying relay signature")
-			// 		return
-			// 	}
-			// 	if !ok {
-			// 		log.Error("failed to verify relay signature")
-			// 		return
-			// 	}
-			// }
-
-			// Verify response coherence with proposer's input data
-			if bidInfo.parentHash.String() != parentHashHex {
-				log.WithFields(logrus.Fields{
-					"originalParentHash": parentHashHex,
-					"responseParentHash": bidInfo.parentHash.String(),
-				}).Error("proposer and relay parent hashes are not the same")
-				return
-			}
-
-			// isZeroValue := bidInfo.value.String() == "0"
-			// isEmptyListTxRoot := bidInfo.txRoot.String() == "0x7ffe241ea60187fdb0187bfa22de35d1f9bed7ab061d9401fd47e34a54fbede1"
-			// if isZeroValue || isEmptyListTxRoot {
-			// 	log.Warn("ignoring bid with 0 value")
-			// 	return
-			// }
-			log.Debug("bid received")
-
-			// Skip if value (fee) is lower than the minimum bid
-			if bidInfo.value.ToBig().Cmp(m.relayMinBid.BigInt()) == -1 {
-				log.Debug("ignoring bid below min-bid value")
-				return
-			}
-
-			mu.Lock()
-			defer mu.Unlock()
-
-			// Remember which relays delivered which bids (multiple relays might deliver the top bid)
-			relays[BlockHashHex(bidInfo.blockHash.String())] = append(relays[BlockHashHex(bidInfo.blockHash.String())], relay)
-
-			// Compare the bid with already known top bid (if any)
-			if !result.response.IsEmpty() {
-				valueDiff := bidInfo.value.Cmp(result.bidInfo.value)
-				if valueDiff == -1 { // current bid is less profitable than already known one
-					return
-				} else if valueDiff == 0 { // current bid is equally profitable as already known one. Use hash as tiebreaker
-					previousBidBlockHash := result.bidInfo.blockHash
-					if bidInfo.blockHash.String() >= previousBidBlockHash.String() {
-						return
-					}
-				}
-			}
-
-			// Use this relay's response as mev-boost response because it's most profitable
-			log.Debug("new best bid")
-			result.response = *responsePayload
-			result.bidInfo = bidInfo
-			result.t = time.Now()
-		}(relay)
-	}
-
-	// Wait for all requests to complete...
-	wg.Wait()
-
-	if result.response.IsEmpty() {
-		log.Info("no bid received")
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-
-	// Log result
-	valueEth := weiBigIntToEthBigFloat(result.bidInfo.value.ToBig())
-	result.relays = relays[BlockHashHex(result.bidInfo.blockHash.String())]
-	log.WithFields(logrus.Fields{
-		"blockHash":   result.bidInfo.blockHash.String(),
-		"blockNumber": result.bidInfo.blockNumber,
-		"value":       valueEth.Text('f', 18),
-		"relays":      strings.Join(RelayEntriesToStrings(result.relays), ", "),
-	}).Info("best bid")
-
-	// Remember the bid, for future logging in case of withholding
-	bidKey := bidRespKey{slot: result.bidInfo.blockNumber, blockHash: result.bidInfo.blockHash.String()}
-	m.bidsLock.Lock()
-	m.opBids[bidKey] = result
-	m.bidsLock.Unlock()
-
-	//TODO fix this part
-	//TODO this needs to create a chunk
-	transactions := make([]*chain.Transaction, len(result.response.Payload.Transactions))
-
-	vm_id := uint64(1)
-	buf := make([]byte, 8)
-	binary.LittleEndian.PutUint64(buf, vm_id)
-
-	chainId := "dope"
-
-	for i, seqTx := range result.response.Payload.Transactions {
-		args := &SubmitMsgTxArgs{
-			ChainId:          chainId,
-			NetworkID:        1337,
-			SecondaryChainId: buf,
-			Data:             seqTx,
-		}
-
-		t, err := m.GetSEQTransaction(*args)
-		if err != nil {
-			log.Info("get SEQ transaction failed")
-			w.WriteHeader(http.StatusNoContent)
-		}
-		transactions[i] = t[0]
-	}
-
-	res := SEQResponse{
-		Hght:   uint64(result.response.Payload.BlockNumber),
-		Tmstmp: int64(result.response.Payload.Timestamp),
-		Prnt:   ids.ID(result.response.Payload.ParentHash),
-		Txs:    transactions,
-	}
-	//TODO make the payload here to return to HyperSDK
-
-	// Return the bid
-	// m.respondOK(w, &result.response.Payload)
-	m.respondOK(w, res)
+	// Decode the body now
+	//payload := new(eth2ApiV1Deneb.SignedBlindedBeaconBlock)
+	// if err := DecodeJSON(bytes.NewReader(body), payload); err != nil {
+	// 	log.Debug("could not decode Deneb request payload, attempting to decode body into Capella payload")
+	// 	payload := new(eth2ApiV1Capella.SignedBlindedBeaconBlock)
+	// 	if err := DecodeJSON(bytes.NewReader(body), payload); err != nil {
+	// 		log.WithError(err).WithField("body", string(body)).Error("could not decode request payload from the beacon-node (signed blinded beacon block)")
+	// 		m.respondError(w, http.StatusBadRequest, err.Error())
+	// 		return
+	// 	}
+	// 	m.processCapellaPayload(w, req, log, payload, body)
+	// 	return
+	// }
+	//m.processDenebPayload(w, req, log, payload)
 }
+
+//func (m *BoostService) handleOPGetPayload(w http.ResponseWriter, req *http.Request) {
+//	log := m.log.WithField("method", "getPayload")
+//	log.Debug("getPayload request starts")
+//
+//	vars := mux.Vars(req)
+//	parentHashHex := vars["parent_hash"]
+//
+//	ua := UserAgent(req.Header.Get("User-Agent"))
+//
+//	if len(parentHashHex) != 66 {
+//		m.respondError(w, http.StatusBadRequest, errInvalidHash.Error())
+//		return
+//	}
+//
+//	// Prepare relay responses
+//	result := opBidResp{}                         // the final response, containing the highest bid (if any)
+//	relays := make(map[BlockHashHex][]RelayEntry) // relays that sent the bid for a specific blockHash
+//
+//	// Call the relays
+//	var mu sync.Mutex
+//	var wg sync.WaitGroup
+//	for _, relay := range m.relays {
+//		wg.Add(1)
+//		go func(relay RelayEntry) {
+//			defer wg.Done()
+//			path := fmt.Sprintf("/eth/v1/builder/get_payload/%s", parentHashHex)
+//			url := relay.GetURI(path)
+//			log := log.WithField("url", url)
+//			responsePayload := new(OPBid)
+//			code, err := SendHTTPRequest(context.Background(), m.httpClientOPGetPayload, http.MethodGet, url, ua, nil, nil, responsePayload)
+//			if err != nil {
+//				log.WithError(err).Warn("error making request to relay")
+//				return
+//			}
+//
+//			if code == http.StatusNoContent {
+//				log.Debug("no-content response")
+//				return
+//			}
+//
+//			// Skip if payload is empty
+//			if responsePayload.IsEmpty() {
+//				return
+//			}
+//
+//			// Getting the bid info will check if there are missing fields in the response
+//			bidInfo := bidInfo{
+//				blockHash:   phase0.Hash32(responsePayload.Payload.BlockHash),
+//				parentHash:  phase0.Hash32(responsePayload.Payload.ParentHash),
+//				blockNumber: uint64(responsePayload.Payload.BlockNumber),
+//				value:       responsePayload.Value,
+//
+//				// ignored fields:
+//				// txRoot
+//				// pubkey
+//			}
+//
+//			if phase0.Hash32(responsePayload.Payload.BlockHash) == nilHash {
+//				log.Warn("relay responded with empty block hash")
+//				return
+//			}
+//
+//			valueEth := weiBigIntToEthBigFloat(responsePayload.Value.ToBig())
+//			log = log.WithFields(logrus.Fields{
+//				"blockNumber": bidInfo.blockNumber,
+//				"blockHash":   bidInfo.blockHash.String(),
+//				"value":       valueEth.Text('f', 18),
+//			})
+//
+//			// if relay.PublicKey.String() != bidInfo.pubkey.String() {
+//			// 	log.Errorf("bid pubkey mismatch. expected: %s - got: %s", relay.PublicKey.String(), bidInfo.pubkey.String())
+//			// 	return
+//			// }
+//
+//			// // Verify the relay signature in the relay response
+//			// if !config.SkipRelaySignatureCheck {
+//			// 	ok, err := checkRelaySignature(responsePayload, m.builderSigningDomain, relay.PublicKey)
+//			// 	if err != nil {
+//			// 		log.WithError(err).Error("error verifying relay signature")
+//			// 		return
+//			// 	}
+//			// 	if !ok {
+//			// 		log.Error("failed to verify relay signature")
+//			// 		return
+//			// 	}
+//			// }
+//
+//			// Verify response coherence with proposer's input data
+//			if bidInfo.parentHash.String() != parentHashHex {
+//				log.WithFields(logrus.Fields{
+//					"originalParentHash": parentHashHex,
+//					"responseParentHash": bidInfo.parentHash.String(),
+//				}).Error("proposer and relay parent hashes are not the same")
+//				return
+//			}
+//
+//			// isZeroValue := bidInfo.value.String() == "0"
+//			// isEmptyListTxRoot := bidInfo.txRoot.String() == "0x7ffe241ea60187fdb0187bfa22de35d1f9bed7ab061d9401fd47e34a54fbede1"
+//			// if isZeroValue || isEmptyListTxRoot {
+//			// 	log.Warn("ignoring bid with 0 value")
+//			// 	return
+//			// }
+//			log.Debug("bid received")
+//
+//			// Skip if value (fee) is lower than the minimum bid
+//			if bidInfo.value.ToBig().Cmp(m.relayMinBid.BigInt()) == -1 {
+//				log.Debug("ignoring bid below min-bid value")
+//				return
+//			}
+//
+//			mu.Lock()
+//			defer mu.Unlock()
+//
+//			// Remember which relays delivered which bids (multiple relays might deliver the top bid)
+//			relays[BlockHashHex(bidInfo.blockHash.String())] = append(relays[BlockHashHex(bidInfo.blockHash.String())], relay)
+//
+//			// Compare the bid with already known top bid (if any)
+//			if !result.response.IsEmpty() {
+//				valueDiff := bidInfo.value.Cmp(result.bidInfo.value)
+//				if valueDiff == -1 { // current bid is less profitable than already known one
+//					return
+//				} else if valueDiff == 0 { // current bid is equally profitable as already known one. Use hash as tiebreaker
+//					previousBidBlockHash := result.bidInfo.blockHash
+//					if bidInfo.blockHash.String() >= previousBidBlockHash.String() {
+//						return
+//					}
+//				}
+//			}
+//
+//			// Use this relay's response as mev-boost response because it's most profitable
+//			log.Debug("new best bid")
+//			result.response = *responsePayload
+//			result.bidInfo = bidInfo
+//			result.t = time.Now()
+//		}(relay)
+//	}
+//
+//	// Wait for all requests to complete...
+//	wg.Wait()
+//
+//	if result.response.IsEmpty() {
+//		log.Info("no bid received")
+//		w.WriteHeader(http.StatusNoContent)
+//		return
+//	}
+//
+//	// Log result
+//	valueEth := weiBigIntToEthBigFloat(result.bidInfo.value.ToBig())
+//	result.relays = relays[BlockHashHex(result.bidInfo.blockHash.String())]
+//	log.WithFields(logrus.Fields{
+//		"blockHash":   result.bidInfo.blockHash.String(),
+//		"blockNumber": result.bidInfo.blockNumber,
+//		"value":       valueEth.Text('f', 18),
+//		"relays":      strings.Join(RelayEntriesToStrings(result.relays), ", "),
+//	}).Info("best bid")
+//
+//	// Remember the bid, for future logging in case of withholding
+//	bidKey := bidRespKey{slot: result.bidInfo.blockNumber, blockHash: result.bidInfo.blockHash.String()}
+//	m.bidsLock.Lock()
+//	m.opBids[bidKey] = result
+//	m.bidsLock.Unlock()
+//
+//	//TODO fix this part
+//	//TODO this needs to create a chunk
+//	transactions := make([]*chain.Transaction, len(result.response.Payload.Transactions))
+//
+//	vm_id := uint64(1)
+//	buf := make([]byte, 8)
+//	binary.LittleEndian.PutUint64(buf, vm_id)
+//
+//	chainId := "dope"
+//
+//	for i, seqTx := range result.response.Payload.Transactions {
+//		args := &SubmitMsgTxArgs{
+//			ChainId:          chainId,
+//			NetworkID:        1337,
+//			SecondaryChainId: buf,
+//			Data:             seqTx,
+//		}
+//
+//		t, err := m.GetSEQTransaction(*args)
+//		if err != nil {
+//			log.Info("get SEQ transaction failed")
+//			w.WriteHeader(http.StatusNoContent)
+//		}
+//		transactions[i] = t[0]
+//	}
+//
+//	res := SEQResponse{
+//		Hght:   uint64(result.response.Payload.BlockNumber),
+//		Tmstmp: int64(result.response.Payload.Timestamp),
+//		Prnt:   ids.ID(result.response.Payload.ParentHash),
+//		Txs:    transactions,
+//	}
+//	//TODO make the payload here to return to HyperSDK
+//
+//	// Return the bid
+//	// m.respondOK(w, &result.response.Payload)
+//	m.respondOK(w, res)
+//}
 
 type SubmitMsgTxArgs struct {
 	ChainId          string `json:"chain_id"`
@@ -927,86 +926,87 @@ type SEQResponse struct {
 	Txs []*chain.Transaction `json:"txs"`
 }
 
+// TODO: below needs updating(if func is needed)
 func (m *BoostService) GetSEQTransaction(args SubmitMsgTxArgs) ([]*chain.Transaction, error) {
 	//
-	//	ctx := context.Background()
+	//ctx := context.Background()
 	//
-	//	chainId, err := ids.FromString(args.ChainId)
-	//	if err != nil {
-	//		return nil, err
-	//	}
+	//chainId, err := ids.FromString(args.ChainId)
+	//if err != nil {
+	//	return nil, err
+	//}
 	//
-	//	endpoint := "fun"
+	//endpoint := "fun"
 	//
-	//	if err != nil {
-	//		fmt.Errorf("error with id from string", "err", err)
-	//	}
+	//if err != nil {
+	//	fmt.Errorf("error with id from string", "err", err)
+	//}
 	//
-	//	//tcli := trpc.NewJSONRPCClient(endpoint, 1337, chainId)
+	////tcli := trpc.NewJSONRPCClient(endpoint, 1337, chainId)
 	//
-	//	cli := rpc.NewJSONRPCClient(endpoint)
+	//cli := rpc.NewJSONRPCClient(endpoint)
 	//
-	//	unitPrices, err := cli.UnitPrices(ctx, true)
+	//unitPrices, err := cli.UnitPrices(ctx, true)
 	//
-	//	if err != nil {
-	//		return nil, err
-	//	}
+	//if err != nil {
+	//	return nil, err
+	//}
 	//
-	//	parser := m.ServerParser(ctx, args.NetworkID, chainId)
+	//parser := m.ServerParser(ctx, args.NetworkID, chainId)
 	//
-	//	priv, err := ed25519.HexToKey(
-	//		"323b1d8f4eed5f0da9da93071b034f2dce9d2d22692c172f3cb252a64ddfafd01b057de320297c29ad0c1f589ea216869cf1938d88c9fbd70d6748323dbf2fa7", //nolint:lll
-	//	)
-	//	factory := auth.NewED25519Factory(priv)
+	//priv, err := ed25519.HexToKey(
+	//	"323b1d8f4eed5f0da9da93071b034f2dce9d2d22692c172f3cb252a64ddfafd01b057de320297c29ad0c1f589ea216869cf1938d88c9fbd70d6748323dbf2fa7", //nolint:lll
+	//)
+	//factory := auth.NewED25519Factory(priv)
 	//
-	//	tpriv, err := ed25519.GeneratePrivateKey()
-	//	if err != nil {
-	//		return nil, err
-	//	}
+	//tpriv, err := ed25519.GeneratePrivateKey()
+	//if err != nil {
+	//	return nil, err
+	//}
 	//
-	//	trsender := tpriv.PublicKey()
-	//	action := &actions.SequencerMsg{
-	//		FromAddress: trsender,
-	//		Data:        args.Data,
-	//		ChainId:     args.SecondaryChainId,
-	//	}
+	//trsender := tpriv.PublicKey()
+	//action := &actions.SequencerMsg{
+	//	FromAddress: trsender,
+	//	Data:        args.Data,
+	//	ChainId:     args.SecondaryChainId,
+	//}
 	//
-	//	maxUnits, err := chain.EstimateMaxUnits(parser.Rules(time.Now().UnixMilli()), action, factory, nil)
-	//	if err != nil {
-	//		return nil, err
-	//	}
-	//	maxFee, err := chain.MulSum(unitPrices, maxUnits)
-	//	if err != nil {
-	//		return nil, err
-	//	}
+	//maxUnits, err := chain.EstimateMaxUnits(parser.Rules(time.Now().UnixMilli()), action, factory, nil)
+	//if err != nil {
+	//	return nil, err
+	//}
+	//maxFee, err := chain.MulSum(unitPrices, maxUnits)
+	//if err != nil {
+	//	return nil, err
+	//}
 	//
-	//	now := time.Now().UnixMilli()
-	//	rules := parser.Rules(now)
+	//now := time.Now().UnixMilli()
+	//rules := parser.Rules(now)
 	//
-	//	base := &chain.Base{
-	//		Timestamp: utils.UnixRMilli(now, rules.GetValidityWindow()),
-	//		ChainID:   chainId,
-	//		MaxFee:    maxFee,
-	//	}
+	//base := &chain.Base{
+	//	Timestamp: utils.UnixRMilli(now, rules.GetValidityWindow()),
+	//	ChainID:   chainId,
+	//	MaxFee:    maxFee,
+	//}
 	//
-	//	// Build transaction
-	//	actionRegistry, authRegistry := parser.Registry()
-	//	tx := chain.NewTx(base, nil, action, false)
-	//	tx, err = tx.Sign(factory, actionRegistry, authRegistry)
-	//	if err != nil {
-	//		return nil, fmt.Errorf("%w: failed to sign transaction", err)
-	//	}
+	//// Build transaction
+	//actionRegistry, authRegistry := parser.Registry()
+	//tx := chain.NewTx(base, nil, action, false)
+	//tx, err = tx.Sign(factory, actionRegistry, authRegistry)
+	//if err != nil {
+	//	return nil, fmt.Errorf("%w: failed to sign transaction", err)
+	//}
 	//
-	//	// TODO above is new!
+	//// TODO above is new!
 	//
-	//	if err := tx.AuthAsyncVerify()(); err != nil {
-	//		return nil, err
-	//	}
+	//if err := tx.AuthAsyncVerify()(); err != nil {
+	//	return nil, err
+	//}
 	//
-	//	ret := []*chain.Transaction{tx}
-	//
-	//	return ret, nil
-	//
+	//ret := []*chain.Transaction{tx}
+
+	return nil, nil
+
 }
 
 // CheckRelays sends a request to each one of the relays previously registered to get their status
