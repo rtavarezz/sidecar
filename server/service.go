@@ -16,6 +16,7 @@ import (
 	"time"
 
 	seqconsts "github.com/AnomalyFi/nodekit-seq/consts"
+
 	"github.com/ava-labs/avalanchego/ids"
 
 	"github.com/AnomalyFi/hypersdk/chain"
@@ -331,7 +332,14 @@ func (m *BoostService) handleRegisterValidator(w http.ResponseWriter, req *http.
 func (m *BoostService) handleRollupOptOut(w http.ResponseWriter, req *http.Request) {
 	// TODO here is where the rollup should check the epoch and then see if they are opted out of this epoch
 	// TODO if a rollup has already checked for this epoch they shouldn't check again. This is to reduce latency with a cache
-	if m.seq.IsExited() {
+	//TODO: IsExited(param int) to check how far back or no arg? how would we check epoch - 2, epoch - 3, and so on?
+	exited, err := m.seq.IsExited(uint64(2))
+	if err != nil {
+		log.Error("error checking exit status", "err", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if exited {
 		log.Info("no bid received")
 		w.WriteHeader(http.StatusNoContent)
 		return

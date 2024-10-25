@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -11,7 +12,6 @@ import (
 	"github.com/AnomalyFi/hypersdk/pubsub"
 	hrpc "github.com/AnomalyFi/hypersdk/rpc"
 	srpc "github.com/AnomalyFi/nodekit-seq/rpc"
-
 	"github.com/ava-labs/avalanchego/ids"
 	"github.com/ethereum/go-ethereum/log"
 )
@@ -30,7 +30,10 @@ type SeqClient struct {
 	proposerL sync.Mutex
 
 	epochNumber uint64
-	epochL      sync.Mutex
+	// TODO: is it epoch, num of exits or epoch, bool for if an exited occurred?
+	// feel like we need a counter to see how many exits occurred at epoch or no?
+	epochMap *ShardedMap[uint64, int]
+	epochL   sync.Mutex
 
 	// ETH Chain related
 	Namespace []byte // ChainID bytes
@@ -46,6 +49,9 @@ type SeqClient struct {
 
 func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chainID ids.ID) (*SeqClient, error) {
 	log.Info("initializing SEQ", "url", uri, "chainID", chainID, "sk", signer)
+	hashFn := func(key uint64) uint64 { return key }
+	// TODO: double check map below, unsure on size and numShards
+	epochMap := NewShardedMap[uint64, int](1024, 16, hashFn)
 	hcli := hrpc.NewJSONRPCClient(uri)
 	scli := srpc.NewJSONRPCClient(uri, networkID, chainID)
 	parser, err := scli.Parser(context.TODO())
@@ -75,6 +81,7 @@ func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chain
 		ChainID:       chainID,
 		NetworkID:     uint32(networkID),
 		BuilderPubKey: nil,
+		epochMap:      epochMap,
 
 		stop: stopSig,
 	}
@@ -128,24 +135,37 @@ func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chain
 }
 
 // TODO this first version is only checking if we are exited for the current epoch but this needs to happen ahead of time instead.
-func (s *SeqClient) IsExited() bool {
+// Updated version for checking ahead of time, assuming checkEpoch is the epoch to check for
+func (s *SeqClient) IsExited(checkEpoch uint64) (bool, error) {
+	if checkEpoch < 2 {
+		return false, fmt.Errorf("Cannot check epoch. Allowed exits only at n >= 2(epoch - n.")
+	}
 	ctx := context.Background()
 
 	s.epochL.Lock()
 	defer s.epochL.Unlock()
 	currEpoch := s.CurrentEpoch()
-	info, err := s.srpc.GetEpochExits(ctx, currEpoch)
-	if err != nil {
-		log.Error("unable to get epoch exits", "err", err)
-		return false
-	}
-	for _, exit := range info.Exits {
-		if bytes.Equal(exit.Namespace, s.Namespace) && currEpoch == exit.Epoch {
-			return true
+
+	for i := uint64(2); i <= checkEpoch; i++ {
+		checkEpoch = currEpoch - i
+		if s.CheckCache(checkEpoch) {
+			return true, nil
+		}
+
+		info, err := s.srpc.GetEpochExits(ctx, currEpoch)
+		if err != nil {
+			log.Error("unable to get epoch exits", "err", err)
+			return false, err
+		}
+
+		for _, exit := range info.Exits {
+			if bytes.Equal(exit.Namespace, s.Namespace) && currEpoch == exit.Epoch {
+				return true, nil
+			}
 		}
 	}
 
-	return false
+	return false, nil
 }
 
 func (s *SeqClient) GetBuilder() []byte {
@@ -160,6 +180,35 @@ func (s *SeqClient) CurrentEpoch() uint64 {
 	defer s.epochL.Unlock()
 
 	return s.epochNumber
+}
+
+func (s *SeqClient) CheckCache(epoch uint64) bool {
+	_, ok := s.epochMap.Get(epoch)
+	return ok
+}
+
+func (s *SeqClient) MarkEpochExit(epoch uint64) {
+	s.epochL.Lock()
+	defer s.epochL.Unlock()
+
+	count, ok := s.epochMap.Get(epoch)
+	if ok {
+		s.epochMap.Put(epoch, count+1)
+	} else {
+		s.epochMap.Put(epoch, 1)
+	}
+}
+
+func (s *SeqClient) IsEpochExited(epoch uint64) int {
+	s.epochL.Lock()
+	defer s.epochL.Unlock()
+
+	count, ok := s.epochMap.Get(epoch)
+	if ok {
+		return count
+	}
+
+	return 0
 }
 
 func (s *SeqClient) SeqHead() *chain.StatefulBlock {
