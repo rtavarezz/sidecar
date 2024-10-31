@@ -68,19 +68,32 @@ func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chain
 	}
 
 	stopSig := make(chan struct{})
+	ctx := context.Background()
+	ctx, _ = context.WithDeadline(ctx, time.Now().Add(3*time.Second))
+
+	epochNumber, err := hcli.GetCurrentEpoch()
+	if err != nil {
+		return nil, err
+	}
+
+	builderPubKey, err := scli.GetBuilder(ctx, epochNumber)
+	if err != nil {
+		return nil, err
+	}
 
 	client := SeqClient{
 		srpc:   scli,
 		hrpc:   hcli,
 		wsCli:  wsCli,
 		signer: signer,
-
+		// TODO: Add namespace?
 		Namespace: nil,
 
 		parser:        parser,
 		ChainID:       chainID,
 		NetworkID:     uint32(networkID),
-		BuilderPubKey: nil,
+		BuilderPubKey: *builderPubKey,
+		epochNumber:   epochNumber,
 		epochMap:      epochMap,
 
 		stop: stopSig,
@@ -95,7 +108,7 @@ func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chain
 				log.Info("stopping as receiving stop signal")
 				return
 			default:
-				bctx, cancel := context.WithTimeout(ctx, 1*time.Second)
+				bctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 				blk, _, _, _, err := wsCli.ListenBlock(bctx, parser)
 				cancel()
 				if err != nil {
@@ -106,18 +119,20 @@ func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chain
 				client.blockHeadL.Lock()
 				client.blockHead = blk
 				client.blockHeadL.Unlock()
-
+				// TODO: Add SEQ ws method to listen to auction transaction and track epoch changes?
 				if blk.Hght%6 == 0 {
 					client.epochL.Lock()
 					client.epochNumber += 1
-					// TODO: getBuilder whenever a new epoch is triggered.
-					// Check below and make sure this is correct.
-					client.BuilderPubKey = client.GetBuilder()
+					builderPubKey, err := client.srpc.GetBuilder(ctx, client.epochNumber)
+					client.BuilderPubKey = *builderPubKey
+					if err != nil {
+						log.Error("unable to get builder", "err", err)
+					}
 					client.epochL.Unlock()
 				}
 
 				// query next proposer on receiving a new block, this save us time while we do compuating during round trip
-				nextProposer, err := client.nextProposer(ctx)
+				nextProposer, err := client.nextProposer(ctx, blk.Hght+1)
 				client.proposerL.Lock()
 				if err != nil {
 					client.proposer = nil // set next proposer to nil to notify the ToB block built on top of this is invalid
@@ -134,11 +149,11 @@ func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chain
 	return &client, nil
 }
 
-// TODO this first version is only checking if we are exited for the current epoch but this needs to happen ahead of time instead.
+// TODO: this first version is only checking if we are exited for the current epoch but this needs to happen ahead of time instead.
 // Updated version for checking ahead of time, assuming checkEpoch is the epoch to check for
 func (s *SeqClient) IsExited(checkEpoch uint64) (bool, error) {
 	if checkEpoch < 2 {
-		return false, fmt.Errorf("Cannot check epoch. Allowed exits only at n >= 2(epoch - n.")
+		return false, fmt.Errorf("cannot check epoch. Allowed exits only at n >= 2(epoch - n)")
 	}
 	ctx := context.Background()
 
@@ -233,9 +248,8 @@ func (s *SeqClient) NextProposer(ctx context.Context) *hrpc.NextProposerReply {
 	return s.proposer
 }
 
-// TODO: needs height passed as arg in hypersdk func below
-func (s *SeqClient) nextProposer(ctx context.Context) (*hrpc.NextProposerReply, error) {
-	return s.hrpc.NextProposer(ctx, uint64(0))
+func (s *SeqClient) nextProposer(ctx context.Context, height uint64) (*hrpc.NextProposerReply, error) {
+	return s.hrpc.NextProposer(ctx, height)
 }
 
 // func (s *SeqClient) GenerateSeqTxsFromEthRaws(ctx context.Context, ethTxs []hexutil.Bytes) ([]*chain.Transaction, error) {
