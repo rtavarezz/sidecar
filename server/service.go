@@ -1,10 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -37,6 +40,8 @@ var (
 	errNoSuccessfulRelayResponse = errors.New("no successful relay response")
 	errServerAlreadyRunning      = errors.New("server already running")
 )
+
+const MANAGER_SIG = "X-SIDECAR-MANAGER-SIG"
 
 var (
 	nilHash     = phase0.Hash32{}
@@ -205,8 +210,27 @@ func (m *BoostService) handleRollupRegister(w http.ResponseWriter, req *http.Req
 	log := m.log.WithField("method", "registerValidator")
 	log.Debug("registerValidator")
 
-	payload := new(common.RollupRegistration)
-	if err := DecodeJSON(req.Body, &payload); err != nil {
+	sig := req.Header.Get(MANAGER_SIG)
+	payload, err := io.ReadAll(req.Body)
+	if err != nil {
+		m.respondError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	sigBytes, err := hexutil.Decode(sig)
+	if err != nil {
+		m.respondError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	pkBytes := m.managerPubkey.Bytes()
+	verified, err := bls.VerifySignatureBytes(payload, sigBytes, pkBytes[:])
+	if err != nil || !verified {
+		m.respondError(w, http.StatusBadRequest, fmt.Sprintf("either not verified: %t or err: %w", verified, err))
+		return
+	}
+
+	registration := new(common.RollupRegistration)
+	if err := json.Unmarshal(payload, registration); err != nil {
 		m.respondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -216,14 +240,14 @@ func (m *BoostService) handleRollupRegister(w http.ResponseWriter, req *http.Req
 		"ua": ua,
 	})
 
-	txID, err := m.seq.RegisterRollup(context.TODO(), payload)
+	txID, err := m.seq.RegisterRollup(context.TODO(), registration)
 	if err != nil {
 		m.respondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	m.registrationL.Lock()
-	m.registrationInfo = payload
+	m.registrationInfo = registration
 	m.registrationL.Unlock()
 
 	m.respondOK(w, common.RollupRegistrationResponse{
@@ -245,9 +269,34 @@ func (m *BoostService) handleRollupOptOut(w http.ResponseWriter, req *http.Reque
 		return
 	}
 
-	payload := new(common.RollupOptOut)
-	if err := DecodeJSON(req.Body, &payload); err != nil {
+	sig := req.Header.Get(MANAGER_SIG)
+	payload, err := io.ReadAll(req.Body)
+	if err != nil {
 		m.respondError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	sigBytes, err := hexutil.Decode(sig)
+	if err != nil {
+		m.respondError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	pkBytes := m.managerPubkey.Bytes()
+	verified, err := bls.VerifySignatureBytes(payload, sigBytes, pkBytes[:])
+	if err != nil || !verified {
+		m.respondError(w, http.StatusBadRequest, fmt.Sprintf("either not verified: %t or err: %w", verified, err))
+		return
+	}
+
+	optout := new(common.RollupOptOut)
+	if err := json.Unmarshal(payload, optout); err != nil {
+		m.respondError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// TODO: this is optional cuz on SEQ, it should check if the namespace is matching with the regsitered rollup manager pubkey
+	if !bytes.Equal(optout.Namespace, registrationInfo.Namespace) {
+		m.respondError(w, http.StatusBadRequest, "not the correct namespace to opt out")
 		return
 	}
 
