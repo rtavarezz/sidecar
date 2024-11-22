@@ -8,8 +8,6 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -26,8 +24,6 @@ import (
 	"github.com/attestantio/go-eth2-client/spec/capella"
 	"github.com/attestantio/go-eth2-client/spec/deneb"
 	"github.com/attestantio/go-eth2-client/spec/phase0"
-	eth2UtilBellatrix "github.com/attestantio/go-eth2-client/util/bellatrix"
-	"github.com/flashbots/go-boost-utils/types"
 	"github.com/holiman/uint256"
 	"github.com/prysmaticlabs/go-bitfield"
 	"github.com/stretchr/testify/require"
@@ -53,16 +49,8 @@ func newTestBackend(t *testing.T, numRelays int, relayTimeout time.Duration) *te
 	}
 
 	opts := BoostServiceOpts{
-		Log:                      testLog,
-		ListenAddr:               "localhost:12345",
-		Relays:                   relayEntries,
-		GenesisForkVersionHex:    "0x00000000",
-		RelayCheck:               true,
-		RelayMinBid:              types.IntToU256(12345),
-		RequestTimeoutGetHeader:  relayTimeout,
-		RequestTimeoutGetPayload: relayTimeout,
-		RequestTimeoutRegVal:     relayTimeout,
-		RequestMaxRetries:        5,
+		Log:        testLog,
+		ListenAddr: "localhost:12345",
 	}
 	service, err := NewBoostService(opts)
 	require.NoError(t, err)
@@ -147,18 +135,8 @@ func blindedBlockContentsToPayloadDeneb(signedBlindedBlockContents *eth2ApiV1Den
 func TestNewBoostServiceErrors(t *testing.T) {
 	t.Run("errors when no relays", func(t *testing.T) {
 		_, err := NewBoostService(BoostServiceOpts{
-			Log:                      testLog,
-			ListenAddr:               ":123",
-			Relays:                   []RelayEntry{},
-			RelayMonitors:            []*url.URL{},
-			GenesisForkVersionHex:    "0x00000000",
-			GenesisTime:              0,
-			RelayCheck:               true,
-			RelayMinBid:              types.IntToU256(0),
-			RequestTimeoutGetHeader:  time.Second,
-			RequestTimeoutGetPayload: time.Second,
-			RequestTimeoutRegVal:     time.Second,
-			RequestMaxRetries:        1,
+			Log:        testLog,
+			ListenAddr: ":123",
 		})
 		require.Error(t, err)
 	})
@@ -377,10 +355,6 @@ func TestGetHeader(t *testing.T) {
 			"0x8a1d7b8dd64e0aafe7ea7b6c95065c9364cf99d38470c12ee807d55f7de1529ad29ce2c422e0b65e3d5a05c02caca249",
 			spec.DataVersionCapella,
 		)
-
-		// Simulate a different public key registered to mev-boost
-		pk := phase0.BLSPubKey{}
-		backend.boost.relays[0].PublicKey = pk
 
 		rr := backend.request(t, http.MethodGet, path, nil)
 		require.Equal(t, 1, backend.relays[0].GetRequestCount(path))
@@ -725,181 +699,4 @@ func TestGetPayload(t *testing.T) {
 		require.Equal(t, `{"code":502,"message":"no successful relay response"}`+"\n", rr.Body.String())
 		require.Equal(t, http.StatusBadGateway, rr.Code, rr.Body.String())
 	})
-}
-
-func TestCheckRelays(t *testing.T) {
-	t.Run("One relay is okay", func(t *testing.T) {
-		backend := newTestBackend(t, 1, time.Second)
-		numHealthyRelays := backend.boost.CheckRelays()
-		require.Equal(t, 1, numHealthyRelays)
-	})
-
-	t.Run("One relay is down", func(t *testing.T) {
-		backend := newTestBackend(t, 1, time.Second)
-		backend.relays[0].Server.Close()
-
-		numHealthyRelays := backend.boost.CheckRelays()
-		require.Equal(t, 0, numHealthyRelays)
-	})
-
-	t.Run("One relays is up, one down", func(t *testing.T) {
-		backend := newTestBackend(t, 2, time.Second)
-		backend.relays[0].Server.Close()
-
-		numHealthyRelays := backend.boost.CheckRelays()
-		require.Equal(t, 1, numHealthyRelays)
-	})
-
-	t.Run("Should not follow redirects", func(t *testing.T) {
-		backend := newTestBackend(t, 1, time.Second)
-		redirectAddress := backend.relays[0].Server.URL
-		backend.relays[0].Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, redirectAddress, http.StatusTemporaryRedirect)
-		}))
-
-		url, err := url.ParseRequestURI(backend.relays[0].Server.URL)
-		require.NoError(t, err)
-		backend.boost.relays[0].URL = url
-		numHealthyRelays := backend.boost.CheckRelays()
-		require.Equal(t, 0, numHealthyRelays)
-	})
-}
-
-func TestEmptyTxRoot(t *testing.T) {
-	transactions := eth2UtilBellatrix.ExecutionPayloadTransactions{Transactions: []bellatrix.Transaction{}}
-	txroot, _ := transactions.HashTreeRoot()
-	txRootHex := fmt.Sprintf("0x%x", txroot)
-	require.Equal(t, "0x7ffe241ea60187fdb0187bfa22de35d1f9bed7ab061d9401fd47e34a54fbede1", txRootHex)
-}
-
-func TestGetPayloadWithTestdata(t *testing.T) {
-	path := "/eth/v1/builder/blinded_blocks"
-
-	testPayloadsFiles := []string{
-		"../testdata/signed-blinded-beacon-block-capella.json",
-	}
-
-	for _, fn := range testPayloadsFiles {
-		t.Run(fn, func(t *testing.T) {
-			jsonFile, err := os.Open(fn)
-			require.NoError(t, err)
-			defer jsonFile.Close()
-			signedBlindedBeaconBlock := new(eth2ApiV1Capella.SignedBlindedBeaconBlock)
-			require.NoError(t, DecodeJSON(jsonFile, &signedBlindedBeaconBlock))
-
-			backend := newTestBackend(t, 1, time.Second)
-			mockResp := builderApi.VersionedSubmitBlindedBlockResponse{
-				Version: spec.DataVersionCapella,
-				Capella: &capella.ExecutionPayload{
-					BlockHash:   signedBlindedBeaconBlock.Message.Body.ExecutionPayloadHeader.BlockHash,
-					Withdrawals: make([]*capella.Withdrawal, 0),
-				},
-			}
-			backend.relays[0].GetPayloadResponse = &mockResp
-
-			rr := backend.request(t, http.MethodPost, path, signedBlindedBeaconBlock)
-			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-			require.Equal(t, 1, backend.relays[0].GetRequestCount(path))
-
-			resp := new(builderApi.VersionedSubmitBlindedBlockResponse)
-			err = json.Unmarshal(rr.Body.Bytes(), resp)
-			require.NoError(t, err)
-			require.Equal(t, signedBlindedBeaconBlock.Message.Body.ExecutionPayloadHeader.BlockHash, resp.Capella.BlockHash)
-		})
-	}
-}
-
-func TestGetPayloadCapella(t *testing.T) {
-	// Load the signed blinded beacon block used for getPayload
-	jsonFile, err := os.Open("../testdata/signed-blinded-beacon-block-capella.json")
-	require.NoError(t, err)
-	defer jsonFile.Close()
-	signedBlindedBeaconBlock := new(eth2ApiV1Capella.SignedBlindedBeaconBlock)
-	require.NoError(t, DecodeJSON(jsonFile, &signedBlindedBeaconBlock))
-
-	backend := newTestBackend(t, 1, time.Second)
-
-	// Prepare getPayload response
-	backend.relays[0].GetPayloadResponse = &builderApi.VersionedSubmitBlindedBlockResponse{
-		Version: spec.DataVersionCapella,
-		Capella: blindedBlockToExecutionPayloadCapella(signedBlindedBeaconBlock),
-	}
-
-	// call getPayload, ensure it's only called on relay 0 (origin of the bid)
-	getPayloadPath := "/eth/v1/builder/blinded_blocks"
-	rr := backend.request(t, http.MethodPost, getPayloadPath, signedBlindedBeaconBlock)
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	require.Equal(t, 1, backend.relays[0].GetRequestCount(getPayloadPath))
-
-	resp := new(builderApi.VersionedSubmitBlindedBlockResponse)
-	err = json.Unmarshal(rr.Body.Bytes(), resp)
-	require.NoError(t, err)
-	require.Equal(t, signedBlindedBeaconBlock.Message.Body.ExecutionPayloadHeader.BlockHash, resp.Capella.BlockHash)
-}
-
-func TestGetPayloadDeneb(t *testing.T) {
-	// Load the signed blinded beacon block used for getPayload
-	jsonFile, err := os.Open("../testdata/signed-blinded-beacon-block-deneb.json")
-	require.NoError(t, err)
-	defer jsonFile.Close()
-	signedBlindedBlock := new(eth2ApiV1Deneb.SignedBlindedBeaconBlock)
-	require.NoError(t, DecodeJSON(jsonFile, &signedBlindedBlock))
-
-	backend := newTestBackend(t, 1, time.Second)
-
-	// Prepare getPayload response
-	backend.relays[0].GetPayloadResponse = &builderApi.VersionedSubmitBlindedBlockResponse{
-		Version: spec.DataVersionDeneb,
-		Deneb:   blindedBlockContentsToPayloadDeneb(signedBlindedBlock),
-	}
-
-	// call getPayload, ensure it's only called on relay 0 (origin of the bid)
-	getPayloadPath := "/eth/v1/builder/blinded_blocks"
-	rr := backend.request(t, http.MethodPost, getPayloadPath, signedBlindedBlock)
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	require.Equal(t, 1, backend.relays[0].GetRequestCount(getPayloadPath))
-
-	resp := new(builderApi.VersionedSubmitBlindedBlockResponse)
-	err = json.Unmarshal(rr.Body.Bytes(), resp)
-	require.NoError(t, err)
-	require.Equal(t, signedBlindedBlock.Message.Body.ExecutionPayloadHeader.BlockHash, resp.Deneb.ExecutionPayload.BlockHash)
-}
-
-func TestGetPayloadToAllRelays(t *testing.T) {
-	// Load the signed blinded beacon block used for getPayload
-	jsonFile, err := os.Open("../testdata/signed-blinded-beacon-block-capella.json")
-	require.NoError(t, err)
-	defer jsonFile.Close()
-	signedBlindedBeaconBlock := new(eth2ApiV1Capella.SignedBlindedBeaconBlock)
-	require.NoError(t, DecodeJSON(jsonFile, &signedBlindedBeaconBlock))
-
-	// Create a test backend with 2 relays
-	backend := newTestBackend(t, 2, time.Second)
-
-	// call getHeader, highest bid is returned by relay 0
-	getHeaderPath := "/eth/v1/builder/header/12345/0xcf8e0d4e9587369b2301d0790347320302cc0943d5a1884560367e8208d920f2/0x8a1d7b8dd64e0aafe7ea7b6c95065c9364cf99d38470c12ee807d55f7de1529ad29ce2c422e0b65e3d5a05c02caca249"
-	backend.relays[0].GetHeaderResponse = backend.relays[0].MakeGetHeaderResponse(
-		12345,
-		"0xcf8e0d4e9587369b2301d0790347320302cc0943d5a1884560367e8208d920f2",
-		"0xcf8e0d4e9587369b2301d0790347320302cc0943d5a1884560367e8208d920f2",
-		"0x8a1d7b8dd64e0aafe7ea7b6c95065c9364cf99d38470c12ee807d55f7de1529ad29ce2c422e0b65e3d5a05c02caca249",
-		spec.DataVersionCapella,
-	)
-	rr := backend.request(t, http.MethodGet, getHeaderPath, nil)
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	require.Equal(t, 1, backend.relays[0].GetRequestCount(getHeaderPath))
-	require.Equal(t, 1, backend.relays[1].GetRequestCount(getHeaderPath))
-
-	// Prepare getPayload response
-	backend.relays[0].GetPayloadResponse = &builderApi.VersionedSubmitBlindedBlockResponse{
-		Version: spec.DataVersionCapella,
-		Capella: blindedBlockToExecutionPayloadCapella(signedBlindedBeaconBlock),
-	}
-
-	// call getPayload, ensure it's called to all relays
-	getPayloadPath := "/eth/v1/builder/blinded_blocks"
-	rr = backend.request(t, http.MethodPost, getPayloadPath, signedBlindedBeaconBlock)
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	require.Equal(t, 1, backend.relays[0].GetRequestCount(getPayloadPath))
-	require.Equal(t, 1, backend.relays[1].GetRequestCount(getPayloadPath))
 }
