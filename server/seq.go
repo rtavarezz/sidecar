@@ -1,9 +1,7 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"fmt"
 	"sync"
 	"time"
 
@@ -21,6 +19,14 @@ import (
 	"github.com/ava-labs/avalanchego/ids"
 	"github.com/ethereum/go-ethereum/log"
 )
+
+type ISeqClient interface {
+	RegisterRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, error)
+	OptOutRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error)
+	CurrentEpoch() uint64
+}
+
+var _ ISeqClient = (*SeqClient)(nil)
 
 type SeqClient struct {
 	srpc  *srpc.JSONRPCClient
@@ -158,37 +164,37 @@ func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chain
 
 // TODO: this first version is only checking if we are exited for the current epoch but this needs to happen ahead of time instead.
 // Updated version for checking ahead of time, assuming checkEpoch is the epoch to check for
-func (s *SeqClient) IsExited(checkEpoch uint64) (bool, error) {
-	if checkEpoch < 2 {
-		return false, fmt.Errorf("cannot check epoch. Allowed exits only at n >= 2(epoch - n)")
-	}
-	ctx := context.Background()
+// func (s *SeqClient) IsExited(checkEpoch uint64) (bool, error) {
+// 	if checkEpoch < 2 {
+// 		return false, fmt.Errorf("cannot check epoch. Allowed exits only at n >= 2(epoch - n)")
+// 	}
+// 	ctx := context.Background()
 
-	s.epochL.Lock()
-	defer s.epochL.Unlock()
-	currEpoch := s.CurrentEpoch()
+// 	s.epochL.Lock()
+// 	defer s.epochL.Unlock()
+// 	currEpoch := s.CurrentEpoch()
 
-	for i := uint64(2); i <= checkEpoch; i++ {
-		checkEpoch = currEpoch - i
-		if s.CheckCache(checkEpoch) {
-			return true, nil
-		}
+// 	for i := uint64(2); i <= checkEpoch; i++ {
+// 		checkEpoch = currEpoch - i
+// 		if s.CheckCache(checkEpoch) {
+// 			return true, nil
+// 		}
 
-		info, err := s.srpc.GetEpochExits(ctx, currEpoch)
-		if err != nil {
-			log.Error("unable to get epoch exits", "err", err)
-			return false, err
-		}
+// 		info, err := s.srpc.GetEpochExits(ctx, currEpoch)
+// 		if err != nil {
+// 			log.Error("unable to get epoch exits", "err", err)
+// 			return false, err
+// 		}
 
-		for _, exit := range info.Exits {
-			if bytes.Equal(exit.Namespace, s.Namespace) && currEpoch == exit.Epoch {
-				return true, nil
-			}
-		}
-	}
+// 		for _, exit := range info.Exits {
+// 			if bytes.Equal(exit.Namespace, s.Namespace) && currEpoch == exit.Epoch {
+// 				return true, nil
+// 			}
+// 		}
+// 	}
 
-	return false, nil
-}
+// 	return false, nil
+// }
 
 func (s *SeqClient) GetBuilder() []byte {
 	s.epochL.Lock()
@@ -288,7 +294,7 @@ func (s *SeqClient) RegisterRollup(ctx context.Context, registration *common.Rol
 	actionRegistry, authRegistry := parser.Registry()
 
 	// TODO: a fix for RollupRegistration action on SEQ is needed
-	maxUnits, _, err := chain.EstimateUnits(parser.Rules(now), []chain.Action{act}, authFactory)
+	maxUnits, _, err := chain.EstimateUnits(parser.Rules(now), []chain.Action{&act}, authFactory)
 	if err != nil {
 		return ids.Empty, err
 	}
@@ -302,7 +308,7 @@ func (s *SeqClient) RegisterRollup(ctx context.Context, registration *common.Rol
 		MaxFee:    maxFee,
 	}
 
-	tx := chain.NewTx(base, []chain.Action{act})
+	tx := chain.NewTx(base, []chain.Action{&act})
 	tx, err = tx.Sign(authFactory, actionRegistry, authRegistry)
 	if err != nil {
 		return ids.Empty, err
@@ -349,7 +355,7 @@ func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.Rollu
 	actionRegistry, authRegistry := parser.Registry()
 
 	// TODO: a fix for RollupRegistration action on SEQ is needed
-	maxUnits, _, err := chain.EstimateUnits(parser.Rules(now), []chain.Action{act}, authFactory)
+	maxUnits, _, err := chain.EstimateUnits(parser.Rules(now), []chain.Action{&act}, authFactory)
 	if err != nil {
 		return ids.Empty, 0, err
 	}
@@ -363,7 +369,7 @@ func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.Rollu
 		MaxFee:    maxFee,
 	}
 
-	tx := chain.NewTx(base, []chain.Action{act})
+	tx := chain.NewTx(base, []chain.Action{&act})
 	tx, err = tx.Sign(authFactory, actionRegistry, authRegistry)
 	if err != nil {
 		return ids.Empty, 0, err
@@ -388,108 +394,3 @@ func (s *SeqClient) Epoch() uint64 {
 
 	return s.epochNumber
 }
-
-// func (s *SeqClient) GenerateSeqTxsFromEthRaws(ctx context.Context, ethTxs []hexutil.Bytes) ([]*chain.Transaction, error) {
-// 	if len(s.Namespace) == 0 {
-// 		return nil, fmt.Errorf("namespace not set yet")
-// 	}
-
-// 	parser := s.parser
-
-// 	unitPrices, err := s.hrpc.UnitPrices(ctx, true)
-// 	if err != nil {
-// 		return nil, err
-// 	}
-
-// 	pubkey := s.signer.PublicKey()
-// 	rsender := auth.NewED25519Address(pubkey)
-
-// 	acts := make([]chain.Action, 0, len(ethTxs))
-// 	for _, ethTx := range ethTxs {
-// 		if len(ethTx) == 0 {
-// 			return nil, fmt.Errorf("provided a empty eth tx")
-// 		}
-// 		action := actions.SequencerMsg{
-// 			ChainID:     s.Namespace,
-// 			Data:        ethTx,
-// 			FromAddress: rsender,
-// 			RelayerID:   0,
-// 		}
-// 		acts = append(acts, &action)
-// 	}
-
-// 	now := time.Now().UnixMilli()
-// 	authFactory := auth.NewED25519Factory(s.signer)
-
-// 	actionRegistry, authRegistry := parser.Registry()
-
-// 	txs := make([]*chain.Transaction, 0, len(ethTxs))
-// 	for _, act := range acts {
-// 		maxUnits, _, err := chain.EstimateUnits(parser.Rules(now), []chain.Action{act}, authFactory)
-// 		if err != nil {
-// 			return nil, err
-// 		}
-// 		maxFee, err := fees.MulSum(unitPrices, maxUnits)
-// 		if err != nil {
-// 			return nil, err
-// 		}
-// 		base := &chain.Base{
-// 			Timestamp: utils.UnixRMilli(now, parser.Rules(now).GetValidityWindow()),
-// 			ChainID:   s.ChainID,
-// 			MaxFee:    maxFee,
-// 		}
-
-// 		tx := chain.NewTx(base, []chain.Action{act})
-// 		tx, err = tx.Sign(authFactory, actionRegistry, authRegistry)
-// 		if err != nil {
-// 			return nil, err
-// 		}
-
-// 		txs = append(txs, tx)
-// 	}
-
-// 	return txs, nil
-// }
-
-// func (s *SeqClient) GenerateTransferTx(ctx context.Context, to codec.Address, value uint64, memo []byte) (*chain.Transaction, error) {
-// 	if len(s.Namespace) == 0 {
-// 		return nil, fmt.Errorf("namespace not set yet")
-// 	}
-
-// 	parser := s.parser
-// 	act := &actions.Transfer{
-// 		To:    to,
-// 		Value: value,
-// 		Memo:  memo,
-// 	}
-
-// 	unitPrices, err := s.hrpc.UnitPrices(ctx, true)
-// 	if err != nil {
-// 		return nil, err
-// 	}
-
-// 	now := time.Now().UnixMilli()
-// 	authFactory := auth.NewED25519Factory(s.signer)
-// 	actionRegistry, authRegistry := parser.Registry()
-
-// 	maxUnits, _, err := chain.EstimateUnits(parser.Rules(now), []chain.Action{act}, authFactory)
-// 	if err != nil {
-// 		return nil, err
-// 	}
-// 	maxFee, err := fees.MulSum(unitPrices, maxUnits)
-// 	if err != nil {
-// 		return nil, err
-// 	}
-// 	base := &chain.Base{
-// 		Timestamp: utils.UnixRMilli(now, parser.Rules(now).GetValidityWindow()),
-// 		ChainID:   s.ChainID,
-// 		MaxFee:    maxFee,
-// 	}
-// 	tx := chain.NewTx(base, []chain.Action{act})
-// 	tx, err = tx.Sign(authFactory, actionRegistry, authRegistry)
-// 	if err != nil {
-// 		return nil, err
-// 	}
-// 	return tx, nil
-
-// }

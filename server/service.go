@@ -72,6 +72,8 @@ type BoostServiceOpts struct {
 	ManagerPubkey string // for rollup registration & exits
 	ChainID       string
 	ArcadiaUrl    string
+
+	Mocking bool
 }
 
 // BoostService - the mev-boost service
@@ -93,7 +95,9 @@ type BoostService struct {
 	optOutCheck  *bool
 	optOutCheckL sync.Mutex
 
-	seq *SeqClient
+	mocking bool
+
+	seq ISeqClient
 }
 
 // NewBoostService created a new BoostService
@@ -108,9 +112,14 @@ func NewBoostService(opts BoostServiceOpts) (*BoostService, error) {
 		return nil, err
 	}
 
-	seqCli, err := NewSeqClient(seqSigningKey, config.SeqURI, uint32(config.SeqNetworkID), seqChainID)
-	if err != nil {
-		return nil, err
+	var seqClient ISeqClient = nil
+	if opts.Mocking {
+		seqCli, err := NewSeqClient(seqSigningKey, config.SeqURI, uint32(config.SeqNetworkID), seqChainID)
+		if err != nil {
+			return nil, err
+		}
+
+		seqClient = seqCli
 	}
 
 	optOut := false
@@ -139,7 +148,8 @@ func NewBoostService(opts BoostServiceOpts) (*BoostService, error) {
 		chainID:       opts.ChainID,
 		managerPubkey: managerPk,
 
-		seq: seqCli,
+		mocking: opts.Mocking,
+		seq:     seqClient,
 	}, nil
 }
 
@@ -336,6 +346,10 @@ func (m *BoostService) handleGetPayload(w http.ResponseWriter, req *http.Request
 		return
 	}
 
+	if m.mocking {
+		m.respondOK(w, nil)
+		return
+	}
 	// proxy to arcadia if rollup is registered
 	m.arcadiaProxy.ServeHTTP(w, req)
 }
