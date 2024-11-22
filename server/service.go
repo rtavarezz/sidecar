@@ -113,7 +113,7 @@ func NewBoostService(opts BoostServiceOpts) (*BoostService, error) {
 	}
 
 	var seqClient ISeqClient = nil
-	if opts.Mocking {
+	if !opts.Mocking {
 		seqCli, err := NewSeqClient(seqSigningKey, config.SeqURI, uint32(config.SeqNetworkID), seqChainID)
 		if err != nil {
 			return nil, err
@@ -124,7 +124,7 @@ func NewBoostService(opts BoostServiceOpts) (*BoostService, error) {
 
 	optOut := false
 
-	arcadiaUrl, err := url.Parse(opts.ArcadiaUrl)
+	arcadiaURL, err := url.Parse(opts.ArcadiaUrl)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +143,7 @@ func NewBoostService(opts BoostServiceOpts) (*BoostService, error) {
 		log:        opts.Log,
 
 		arcadiaUrl:    opts.ArcadiaUrl,
-		arcadiaProxy:  httputil.NewSingleHostReverseProxy(arcadiaUrl),
+		arcadiaProxy:  httputil.NewSingleHostReverseProxy(arcadiaURL),
 		optOutCheck:   &optOut,
 		chainID:       opts.ChainID,
 		managerPubkey: managerPk,
@@ -177,7 +177,7 @@ func (m *BoostService) getRouter() http.Handler {
 	r.HandleFunc("/", m.handleRoot)
 
 	r.HandleFunc(pathRegisterRollup, m.handleRollupRegister).Methods(http.MethodPost)
-	r.HandleFunc(pathOptOutRollup, m.handleRollupOptOut).Methods(http.MethodGet)
+	r.HandleFunc(pathOptOutRollup, m.handleRollupOptOut).Methods(http.MethodPost)
 	r.HandleFunc(pathGetPayload, m.handleGetPayload).Methods(http.MethodPost)
 
 	r.Use(mux.CORSMethodMiddleware(r))
@@ -235,7 +235,7 @@ func (m *BoostService) handleRollupRegister(w http.ResponseWriter, req *http.Req
 	pkBytes := m.managerPubkey.Bytes()
 	verified, err := bls.VerifySignatureBytes(payload, sigBytes, pkBytes[:])
 	if err != nil || !verified {
-		m.respondError(w, http.StatusBadRequest, fmt.Sprintf("either not verified: %t or err: %w", verified, err))
+		m.respondError(w, http.StatusBadRequest, fmt.Sprintf("either not verified: %t or err: %s", verified, err.Error()))
 		return
 	}
 
@@ -253,6 +253,7 @@ func (m *BoostService) handleRollupRegister(w http.ResponseWriter, req *http.Req
 	txID, err := m.seq.RegisterRollup(context.TODO(), registration)
 	if err != nil {
 		m.respondError(w, http.StatusBadRequest, err.Error())
+		log.WithError(err).Warn("unable to register rollup on SEQ")
 		return
 	}
 
@@ -294,7 +295,7 @@ func (m *BoostService) handleRollupOptOut(w http.ResponseWriter, req *http.Reque
 	pkBytes := m.managerPubkey.Bytes()
 	verified, err := bls.VerifySignatureBytes(payload, sigBytes, pkBytes[:])
 	if err != nil || !verified {
-		m.respondError(w, http.StatusBadRequest, fmt.Sprintf("either not verified: %t or err: %w", verified, err))
+		m.respondError(w, http.StatusBadRequest, fmt.Sprintf("either not verified: %t or err: %s", verified, err.Error()))
 		return
 	}
 
@@ -327,7 +328,8 @@ func (m *BoostService) handleRollupOptOut(w http.ResponseWriter, req *http.Reque
 	m.registrationL.Unlock()
 
 	m.respondOK(w, common.RollupOptOutResponse{
-		TxID: txID,
+		TxID:  txID,
+		Epoch: exitEpoch,
 	})
 }
 
@@ -341,7 +343,7 @@ func (m *BoostService) handleGetPayload(w http.ResponseWriter, req *http.Request
 
 	currentEpoch := m.seq.CurrentEpoch()
 
-	if !registered || currentEpoch > m.optOutEpoch {
+	if !registered || (m.optOutEpoch != 0 && currentEpoch > m.optOutEpoch) {
 		m.respondError(w, http.StatusTooEarly, "rollup not registered or exited")
 		return
 	}
@@ -350,6 +352,13 @@ func (m *BoostService) handleGetPayload(w http.ResponseWriter, req *http.Request
 		m.respondOK(w, nil)
 		return
 	}
+
+	arcadiaGetPayloadURL, err := url.Parse(pathArcadiaGetPayload)
+	if err != nil {
+		m.respondError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	req.URL = arcadiaGetPayloadURL
 	// proxy to arcadia if rollup is registered
 	m.arcadiaProxy.ServeHTTP(w, req)
 }

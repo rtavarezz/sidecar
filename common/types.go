@@ -21,7 +21,8 @@ type RollupOptOut struct {
 }
 
 type RollupOptOutResponse struct {
-	TxID ids.ID `json:"txID"`
+	TxID  ids.ID `json:"txID"`
+	Epoch uint64 `json:"epoch"`
 }
 
 const HEADER_ROLLUP_SIG = "X-ROLLUP-SEQ-SIG"
