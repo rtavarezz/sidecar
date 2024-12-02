@@ -60,9 +60,8 @@ var (
 	listenAddr = flag.String("addr", defaultListenAddr, "listen-address for mev-boost server")
 
 	// arcadia
-
-	arcadiaUrl    = flag.String("arcadia-url", "http://localhost:3000", "arcadia url")
-	maangerPubkey = flag.String("manager-pubkey", "0xmanagerpk", "manager pubkey")
+	arcadiaURL    = flag.String("arcadia-url", "http://localhost:3000", "arcadia url")
+	maangerPubkey = flag.String("manager-pubkey", "0xmanagerpk", "manager bls pubkey, used to send registration & exit through sidecar")
 	chainID       = flag.String("chain-id", "0x96", "chain id of the paired rollup")
 )
 
@@ -92,7 +91,7 @@ func Main() {
 	opts := server.BoostServiceOpts{
 		Log:           log,
 		ListenAddr:    *listenAddr,
-		ArcadiaUrl:    *arcadiaUrl,
+		ArcadiaURL:    *arcadiaURL,
 		ManagerPubkey: *maangerPubkey,
 		ChainID:       *chainID,
 	}

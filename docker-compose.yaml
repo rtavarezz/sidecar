@@ -1,0 +1,16 @@
+version: "3.8"
+
+services:
+  sidecar:
+    build:
+      context: .
+    ports:
+      - "$RPC_PORT:18550"
+    entrypoint:
+      - "/app/mev-boost"
+      - "--arcadia-url=${ARCADIA_URL}"
+      - "--manager-pubkey=${MANAGER_PUBKEY}"
+      - "--chain-id=${CHAIN_ID}"
+    environment:
+      - "LOG_LEVEL=debug"
+      - "BOOST_LISTEN_ADDR=0.0.0.0:18550"

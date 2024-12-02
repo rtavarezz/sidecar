@@ -69,9 +69,9 @@ type BoostServiceOpts struct {
 	Log        *logrus.Entry
 	ListenAddr string
 
-	ManagerPubkey string // for rollup registration & exits
+	ArcadiaURL    string
 	ChainID       string
-	ArcadiaUrl    string
+	ManagerPubkey string // for rollup registration & exits
 
 	Mocking bool
 }
@@ -81,10 +81,12 @@ type BoostService struct {
 	listenAddr string
 	srv        *http.Server
 
-	log           *logrus.Entry
-	arcadiaUrl    string
-	arcadiaProxy  *httputil.ReverseProxy
-	chainID       string
+	log     *logrus.Entry
+	chainID string
+
+	arcadiaURL   string
+	arcadiaProxy *httputil.ReverseProxy
+
 	managerPubkey *bls.PublicKey
 
 	registrationInfo *common.RollupRegistration
@@ -124,7 +126,7 @@ func NewBoostService(opts BoostServiceOpts) (*BoostService, error) {
 
 	optOut := false
 
-	arcadiaURL, err := url.Parse(opts.ArcadiaUrl)
+	arcadiaURL, err := url.Parse(opts.ArcadiaURL)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +144,7 @@ func NewBoostService(opts BoostServiceOpts) (*BoostService, error) {
 		listenAddr: opts.ListenAddr,
 		log:        opts.Log,
 
-		arcadiaUrl:    opts.ArcadiaUrl,
+		arcadiaURL:    opts.ArcadiaURL,
 		arcadiaProxy:  httputil.NewSingleHostReverseProxy(arcadiaURL),
 		optOutCheck:   &optOut,
 		chainID:       opts.ChainID,

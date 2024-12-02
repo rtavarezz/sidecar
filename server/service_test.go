@@ -43,7 +43,7 @@ func newTestBackend(t *testing.T) *testBackend {
 	opts := BoostServiceOpts{
 		Log:           testLog,
 		ListenAddr:    "localhost:12345",
-		ArcadiaUrl:    "localhost:9090",
+		ArcadiaURL:    "localhost:9090",
 		ChainID:       "0x96",
 		ManagerPubkey: hexutil.Encode(pkBytes[:]),
 
