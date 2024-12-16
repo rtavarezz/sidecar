@@ -24,6 +24,7 @@ type ISeqClient interface {
 	RegisterRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, error)
 	OptOutRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error)
 	CurrentEpoch() uint64
+	Pubkey() []byte
 }
 
 var _ ISeqClient = (*SeqClient)(nil)
@@ -34,6 +35,7 @@ type SeqClient struct {
 	wsCli *hrpc.WebSocketClient
 
 	signer ed25519.PrivateKey
+	pubkey ed25519.PublicKey
 
 	blockHead  *chain.StatefulBlock
 	blockHeadL sync.Mutex
@@ -94,11 +96,14 @@ func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chain
 		return nil, err
 	}
 
+	signerPubkey := signer.PublicKey()
+
 	client := SeqClient{
 		srpc:   scli,
 		hrpc:   hcli,
 		wsCli:  wsCli,
 		signer: signer,
+		pubkey: signerPubkey,
 		// TODO: Add namespace?
 		Namespace: nil,
 
@@ -161,40 +166,6 @@ func NewSeqClient(signer ed25519.PrivateKey, uri string, networkID uint32, chain
 
 	return &client, nil
 }
-
-// TODO: this first version is only checking if we are exited for the current epoch but this needs to happen ahead of time instead.
-// Updated version for checking ahead of time, assuming checkEpoch is the epoch to check for
-// func (s *SeqClient) IsExited(checkEpoch uint64) (bool, error) {
-// 	if checkEpoch < 2 {
-// 		return false, fmt.Errorf("cannot check epoch. Allowed exits only at n >= 2(epoch - n)")
-// 	}
-// 	ctx := context.Background()
-
-// 	s.epochL.Lock()
-// 	defer s.epochL.Unlock()
-// 	currEpoch := s.CurrentEpoch()
-
-// 	for i := uint64(2); i <= checkEpoch; i++ {
-// 		checkEpoch = currEpoch - i
-// 		if s.CheckCache(checkEpoch) {
-// 			return true, nil
-// 		}
-
-// 		info, err := s.srpc.GetEpochExits(ctx, currEpoch)
-// 		if err != nil {
-// 			log.Error("unable to get epoch exits", "err", err)
-// 			return false, err
-// 		}
-
-// 		for _, exit := range info.Exits {
-// 			if bytes.Equal(exit.Namespace, s.Namespace) && currEpoch == exit.Epoch {
-// 				return true, nil
-// 			}
-// 		}
-// 	}
-
-// 	return false, nil
-// }
 
 func (s *SeqClient) GetBuilder() []byte {
 	s.epochL.Lock()
@@ -393,4 +364,8 @@ func (s *SeqClient) Epoch() uint64 {
 	defer s.epochNumberL.RUnlock()
 
 	return s.epochNumber
+}
+
+func (s *SeqClient) Pubkey() []byte {
+	return s.pubkey[:]
 }

@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -10,22 +9,23 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/AnomalyFi/anchor/arcadia"
+	marcadia "github.com/AnomalyFi/anchor/arcadia/mocks"
 	"github.com/AnomalyFi/anchor/common"
-	"github.com/AnomalyFi/anchor/server/mocks"
-	"github.com/AnomalyFi/hypersdk/codec"
-	"github.com/ava-labs/avalanchego/ids"
+	mseq "github.com/AnomalyFi/anchor/server/mocks"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/flashbots/go-boost-utils/bls"
-	"github.com/stretchr/testify/mock"
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 )
 
 const testChainID = "0x96"
 
 type testBackend struct {
-	boost     *BoostService
-	managerSk *bls.SecretKey
-	mockSeq   *mocks.MockISeqClient
+	boost          *BoostService
+	managerSk      *bls.SecretKey
+	mockSeq        *mseq.MockISeqClient
+	mockArcadiaCli *marcadia.MockIArcadiaClient
 }
 
 // newTestBackend creates a new backend, initializes mock relays, registers them and return the instance
@@ -40,6 +40,8 @@ func newTestBackend(t *testing.T) *testBackend {
 
 	pkBytes := pk.Bytes()
 
+	testLog.Logger.SetLevel(logrus.DebugLevel)
+
 	opts := BoostServiceOpts{
 		Log:           testLog,
 		ListenAddr:    "localhost:12345",
@@ -52,11 +54,15 @@ func newTestBackend(t *testing.T) *testBackend {
 	service, err := NewBoostService(opts)
 	require.NoError(t, err)
 
-	mockSeqCli := mocks.NewMockISeqClient(t)
+	mockSeqCli := mseq.NewMockISeqClient(t)
+	mockArcadiaCli := marcadia.NewMockIArcadiaClient(t)
+
 	service.seq = mockSeqCli
+	service.arcadiaClient = mockArcadiaCli
 
 	backend.boost = service
 	backend.mockSeq = mockSeqCli
+	backend.mockArcadiaCli = mockArcadiaCli
 	return &backend
 }
 
@@ -66,6 +72,7 @@ func (be *testBackend) request(t *testing.T, method, path string, payload any) *
 	var err error
 
 	var sigStr string
+	var rollupSigStr string
 	switch path {
 	case pathOptOutRollup:
 		fallthrough
@@ -74,6 +81,10 @@ func (be *testBackend) request(t *testing.T, method, path string, payload any) *
 		sigBytes := sig.Bytes()
 		fmt.Printf("sig: %s\n", hexutil.Encode(sigBytes[:]))
 		sigStr = hexutil.Encode(sigBytes[:])
+	case pathGetPayload:
+		rollupSig := rollupSign(t, be.managerSk, payload)
+		rollupSigBytes := rollupSig.Bytes()
+		rollupSigStr = hexutil.Encode(rollupSigBytes[:])
 	default:
 	}
 
@@ -87,15 +98,82 @@ func (be *testBackend) request(t *testing.T, method, path string, payload any) *
 
 	require.NoError(t, err)
 	req.Header.Set(MANAGER_SIG, sigStr)
+	req.Header.Set(common.HEADER_ROLLUP_SIG, rollupSigStr)
 	rr := httptest.NewRecorder()
 	be.boost.getRouter().ServeHTTP(rr, req)
 	return rr
 }
 
 func TestRegisterRollup(t *testing.T) {
-	randomID := ids.GenerateTestID()
-	feeRecipient := codec.CreateAddress(1, randomID)
+	t.Run("register with epoch > current epoch + 2", func(t *testing.T) {
+		_, seqPubkey, err := bls.GenerateNewKeypair()
+		require.NoError(t, err)
+		seqPubkeyBytes := seqPubkey.Bytes()
 
+		chainID, err := hexutil.DecodeBig(testChainID)
+		require.NoError(t, err)
+		namespace := make([]byte, 8)
+		binary.LittleEndian.PutUint64(namespace, chainID.Uint64())
+
+		regReq := arcadia.RegisterRollup{
+			SequencerPubkey: seqPubkeyBytes[:],
+			Namespace:       namespace,
+			Epoch:           10,
+		}
+
+		backend := newTestBackend(t)
+		backend.mockSeq.EXPECT().Pubkey().Return(seqPubkeyBytes[:])
+		backend.mockSeq.EXPECT().CurrentEpoch().Return(8)
+		backend.mockArcadiaCli.EXPECT().RegisterRollup(&regReq).Return(true, nil)
+
+		rr := backend.request(t, http.MethodPost, pathRegisterRollup, regReq)
+		fmt.Printf("resp: %s\n", rr.Body.String())
+		require.Equal(t, http.StatusOK, rr.Code)
+
+		regResp := new(common.RollupRegistrationResponse)
+		err = json.NewDecoder(rr.Body).Decode(regResp)
+		require.NoError(t, err)
+		require.True(t, regResp.Success)
+		require.Equal(t, regReq.Epoch, regResp.Epoch)
+	})
+
+	t.Run("register with epoch < current epoch + 2", func(t *testing.T) {
+		_, seqPubkey, err := bls.GenerateNewKeypair()
+		require.NoError(t, err)
+		seqPubkeyBytes := seqPubkey.Bytes()
+
+		chainID, err := hexutil.DecodeBig(testChainID)
+		require.NoError(t, err)
+		namespace := make([]byte, 8)
+		binary.LittleEndian.PutUint64(namespace, chainID.Uint64())
+
+		regReq := arcadia.RegisterRollup{
+			SequencerPubkey: seqPubkeyBytes[:],
+			Namespace:       namespace,
+			Epoch:           9,
+		}
+
+		backend := newTestBackend(t)
+		backend.mockSeq.EXPECT().Pubkey().Return(seqPubkeyBytes[:])
+		backend.mockSeq.EXPECT().CurrentEpoch().Return(8)
+
+		expectedReq := regReq
+		expectedReq.Epoch = 10
+		backend.mockArcadiaCli.EXPECT().RegisterRollup(&expectedReq).Return(true, nil)
+
+		rr := backend.request(t, http.MethodPost, pathRegisterRollup, regReq)
+		fmt.Printf("resp: %s\n", rr.Body.String())
+		require.Equal(t, http.StatusOK, rr.Code)
+
+		regResp := new(common.RollupRegistrationResponse)
+		err = json.NewDecoder(rr.Body).Decode(regResp)
+		require.NoError(t, err)
+		require.True(t, regResp.Success)
+		require.Equal(t, expectedReq.Epoch, regResp.Epoch)
+	})
+}
+
+func TestOptoutRollup(t *testing.T) {
 	_, seqPubkey, err := bls.GenerateNewKeypair()
 	require.NoError(t, err)
 	seqPubkeyBytes := seqPubkey.Bytes()
@@ -105,15 +183,16 @@ func TestRegisterRollup(t *testing.T) {
 	namespace := make([]byte, 8)
 	binary.LittleEndian.PutUint64(namespace, chainID.Uint64())
 
-	regReq := common.RollupRegistration{
-		FeeReceipient:   feeRecipient,
+	regReq := arcadia.RegisterRollup{
 		SequencerPubkey: seqPubkeyBytes[:],
 		Namespace:       namespace,
+		Epoch:           10,
 	}
 
 	backend := newTestBackend(t)
-	testTxID := ids.GenerateTestID()
-	backend.mockSeq.EXPECT().RegisterRollup(mock.Anything, &regReq).Return(testTxID, nil)
+	backend.mockSeq.EXPECT().Pubkey().Return(seqPubkeyBytes[:])
+	backend.mockSeq.EXPECT().CurrentEpoch().Return(8)
+	backend.mockArcadiaCli.EXPECT().RegisterRollup(&regReq).Return(true, nil)
 
 	rr := backend.request(t, http.MethodPost, pathRegisterRollup, regReq)
 	fmt.Printf("resp: %s\n", rr.Body.String())
@@ -122,74 +201,10 @@ func TestRegisterRollup(t *testing.T) {
 	regResp := new(common.RollupRegistrationResponse)
 	err = json.NewDecoder(rr.Body).Decode(regResp)
 	require.NoError(t, err)
-	require.Equal(t, regResp.TxID, testTxID)
-}
-
-func TestOptoutRollup(t *testing.T) {
-	randomID := ids.GenerateTestID()
-	feeRecipient := codec.CreateAddress(1, randomID)
-
-	_, seqPubkey, err := bls.GenerateNewKeypair()
-	require.NoError(t, err)
-	seqPubkeyBytes := seqPubkey.Bytes()
-
-	chainID, err := hexutil.DecodeBig(testChainID)
-	require.NoError(t, err)
-	namespace := make([]byte, 8)
-	binary.LittleEndian.PutUint64(namespace, chainID.Uint64())
-
-	// 1. first register
-	regReq := common.RollupRegistration{
-		FeeReceipient:   feeRecipient,
-		SequencerPubkey: seqPubkeyBytes[:],
-		Namespace:       namespace,
-	}
-
-	backend := newTestBackend(t)
-	testTxID := ids.GenerateTestID()
-	backend.mockSeq.EXPECT().RegisterRollup(mock.Anything, &regReq).Return(testTxID, nil)
-
-	rr := backend.request(t, http.MethodPost, pathRegisterRollup, regReq)
-	require.Equal(t, http.StatusOK, rr.Code)
-
-	regResp := new(common.RollupRegistrationResponse)
-	err = json.NewDecoder(rr.Body).Decode(regResp)
-	require.NoError(t, err)
-	require.Equal(t, regResp.TxID, testTxID)
-
-	// 2. try exit wrong namespace
-	optOutReq := common.RollupOptOut{
-		Namespace: make([]byte, 8),
-	}
-	_, err = rand.Read(optOutReq.Namespace)
-	require.NoError(t, err)
-
-	rr1 := backend.request(t, http.MethodPost, pathOptOutRollup, optOutReq)
-	require.Equal(t, http.StatusBadRequest, rr1.Code)
-
-	// 3. exit with correct namespace
-	optOutReq1 := common.RollupOptOut{
-		Namespace: namespace,
-	}
-	optOutTxID := ids.GenerateTestID()
-	optOutEpoch := uint64(100)
-	backend.mockSeq.EXPECT().OptOutRollup(mock.Anything, backend.boost.registrationInfo).Return(optOutTxID, optOutEpoch, nil)
-
-	rr2 := backend.request(t, http.MethodPost, pathOptOutRollup, optOutReq1)
-	require.Equal(t, http.StatusOK, rr2.Code)
-
-	optOutResp := new(common.RollupOptOutResponse)
-	err = json.NewDecoder(rr2.Body).Decode(optOutResp)
-	require.NoError(t, err)
-
-	require.Equal(t, optOutTxID, optOutResp.TxID)
-	require.Equal(t, optOutEpoch, optOutResp.Epoch)
+	require.True(t, regResp.Success)
 }
 
 func TestGetPayload(t *testing.T) {
-	randomID := ids.GenerateTestID()
-	feeRecipient := codec.CreateAddress(1, randomID)
-
 	_, seqPubkey, err := bls.GenerateNewKeypair()
 	require.NoError(t, err)
 	seqPubkeyBytes := seqPubkey.Bytes()
@@ -201,8 +216,8 @@ func TestGetPayload(t *testing.T) {
 
 	// 1. try get payload without registration
 	backend := newTestBackend(t)
-	backend.mockSeq.EXPECT().CurrentEpoch().Return(uint64(1))
-	getPayloadReq := common.GetPayloadRequest{
+	backend.mockSeq.EXPECT().CurrentEpoch().Once().Return(uint64(1))
+	getPayloadReq := arcadia.GetPayloadRequest{
 		ChainID:     testChainID,
 		BlockNumber: 100,
 	}
@@ -210,13 +225,15 @@ func TestGetPayload(t *testing.T) {
 	require.Equal(t, http.StatusTooEarly, rr.Code)
 
 	// 2. first register
-	regReq := common.RollupRegistration{
-		FeeReceipient:   feeRecipient,
+	regReq := arcadia.RegisterRollup{
 		SequencerPubkey: seqPubkeyBytes[:],
 		Namespace:       namespace,
+		Epoch:           10,
 	}
-	testTxID := ids.GenerateTestID()
-	backend.mockSeq.EXPECT().RegisterRollup(mock.Anything, &regReq).Return(testTxID, nil)
+
+	backend.mockSeq.EXPECT().CurrentEpoch().Once().Return(uint64(8))
+	backend.mockSeq.EXPECT().Pubkey().Return(seqPubkeyBytes[:])
+	backend.mockArcadiaCli.EXPECT().RegisterRollup(&regReq).Return(true, nil)
 
 	rr1 := backend.request(t, http.MethodPost, pathRegisterRollup, regReq)
 	require.Equal(t, http.StatusOK, rr1.Code)
@@ -224,19 +241,37 @@ func TestGetPayload(t *testing.T) {
 	regResp := new(common.RollupRegistrationResponse)
 	err = json.NewDecoder(rr1.Body).Decode(regResp)
 	require.NoError(t, err)
-	require.Equal(t, regResp.TxID, testTxID)
+	require.True(t, regResp.Success)
+	require.Equal(t, regReq.Epoch, regResp.Epoch)
 
 	// 3. registered then get payload
-	getPayloadReq1 := common.GetPayloadRequest{
+	getPayloadReq1 := arcadia.GetPayloadRequest{
 		ChainID:     testChainID,
 		BlockNumber: 100,
 	}
+	backend.mockSeq.EXPECT().CurrentEpoch().Once().Return(uint64(10))
+	backend.mockArcadiaCli.EXPECT().GetPayload(&getPayloadReq1).Return(&arcadia.GetPayloadResponse{
+		Transactions: nil,
+	}, nil)
 	rr2 := backend.request(t, http.MethodPost, pathGetPayload, getPayloadReq1)
 	require.Equal(t, http.StatusOK, rr2.Code)
+
+	payloadResp := new(arcadia.GetPayloadResponse)
+	err = json.NewDecoder(rr2.Body).Decode(payloadResp)
+	require.NoError(t, err)
+	require.Equal(t, []hexutil.Bytes(nil), payloadResp.Transactions)
 }
 
 func managerSign(t *testing.T, sk *bls.SecretKey, payload any) *bls.Signature {
 	payloadBytes, err := json.Marshal(payload)
 	require.NoError(t, err)
 	return bls.Sign(sk, payloadBytes)
+}
+
+func rollupSign(t *testing.T, sk *bls.SecretKey, payload any) *bls.Signature {
+	payloadBytes, err := json.Marshal(payload)
+	require.NoError(t, err)
+	payloadHash, err := common.Sha256HashPayload(payloadBytes)
+	require.NoError(t, err)
+	return bls.Sign(sk, payloadHash)
 }

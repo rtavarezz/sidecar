@@ -136,6 +136,53 @@ func (_c *MockISeqClient_OptOutRollup_Call) RunAndReturn(run func(context.Contex
 	return _c
 }
 
+// Pubkey provides a mock function with given fields:
+func (_m *MockISeqClient) Pubkey() []byte {
+	ret := _m.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for Pubkey")
+	}
+
+	var r0 []byte
+	if rf, ok := ret.Get(0).(func() []byte); ok {
+		r0 = rf()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]byte)
+		}
+	}
+
+	return r0
+}
+
+// MockISeqClient_Pubkey_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Pubkey'
+type MockISeqClient_Pubkey_Call struct {
+	*mock.Call
+}
+
+// Pubkey is a helper method to define mock.On call
+func (_e *MockISeqClient_Expecter) Pubkey() *MockISeqClient_Pubkey_Call {
+	return &MockISeqClient_Pubkey_Call{Call: _e.mock.On("Pubkey")}
+}
+
+func (_c *MockISeqClient_Pubkey_Call) Run(run func()) *MockISeqClient_Pubkey_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockISeqClient_Pubkey_Call) Return(_a0 []byte) *MockISeqClient_Pubkey_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockISeqClient_Pubkey_Call) RunAndReturn(run func() []byte) *MockISeqClient_Pubkey_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RegisterRollup provides a mock function with given fields: ctx, registration
 func (_m *MockISeqClient) RegisterRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, error) {
 	ret := _m.Called(ctx, registration)

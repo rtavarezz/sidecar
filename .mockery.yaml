@@ -10,3 +10,13 @@ packages:
                 config:
                   dir: server/mocks
                   outpkg: mocks
+    github.com/AnomalyFi/anchor/arcadia:
+        # place your package-specific config here
+        config:
+        interfaces:
+            # select the interfaces you want mocked
+            IArcadiaClient:
+                # Modify package-level config for this specific interface (if applicable)
+                config:
+                  dir: arcadia/mocks
+                  outpkg: mocks

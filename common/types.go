@@ -2,7 +2,6 @@ package common
 
 import (
 	"github.com/AnomalyFi/hypersdk/codec"
-	"github.com/ava-labs/avalanchego/ids"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 )
 
@@ -13,7 +12,8 @@ type RollupRegistration struct {
 }
 
 type RollupRegistrationResponse struct {
-	TxID ids.ID `json:"txID"`
+	Success bool   `json:"success"`
+	Epoch   uint64 `json:"epoch"`
 }
 
 type RollupOptOut struct {
@@ -21,8 +21,8 @@ type RollupOptOut struct {
 }
 
 type RollupOptOutResponse struct {
-	TxID  ids.ID `json:"txID"`
-	Epoch uint64 `json:"epoch"`
+	Success bool   `json:"success"`
+	Epoch   uint64 `json:"epoch"`
 }
 
 const HEADER_ROLLUP_SIG = "X-ROLLUP-SEQ-SIG"
