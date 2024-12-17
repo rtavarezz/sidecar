@@ -3,7 +3,7 @@ package config
 import (
 	"os"
 
-	"github.com/AnomalyFi/anchor/common"
+	"github.com/AnomalyFi/sidecar/common"
 )
 
 var (

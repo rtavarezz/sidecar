@@ -4,7 +4,7 @@ import (
 	"math/big"
 	"testing"
 
-	"github.com/AnomalyFi/anchor/common"
+	"github.com/AnomalyFi/sidecar/common"
 	"github.com/flashbots/go-boost-utils/types"
 	"github.com/stretchr/testify/require"
 )

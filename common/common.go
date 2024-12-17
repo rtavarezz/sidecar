@@ -1,6 +1,7 @@
 package common
 
 import (
+	"crypto/sha256"
 	"math/big"
 	"os"
 	"strconv"
@@ -54,4 +55,14 @@ func FloatEthTo256Wei(val float64) (*types.U256Str, error) {
 
 	err := weiU256.FromBig(weiInt)
 	return weiU256, err
+}
+
+func Sha256HashPayload(payload []byte) ([]byte, error) {
+	h := sha256.New()
+	_, err := h.Write(payload)
+	if err != nil {
+		return nil, err
+	}
+	bs := h.Sum(nil)
+	return bs, nil
 }

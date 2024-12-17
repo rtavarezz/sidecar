@@ -1,0 +1,22 @@
+with-expecter: true
+packages:
+    github.com/AnomalyFi/sidecar/server:
+        # place your package-specific config here
+        config:
+        interfaces:
+            # select the interfaces you want mocked
+            ISeqClient:
+                # Modify package-level config for this specific interface (if applicable)
+                config:
+                  dir: server/mocks
+                  outpkg: mocks
+    github.com/AnomalyFi/sidecar/arcadia:
+        # place your package-specific config here
+        config:
+        interfaces:
+            # select the interfaces you want mocked
+            IArcadiaClient:
+                # Modify package-level config for this specific interface (if applicable)
+                config:
+                  dir: arcadia/mocks
+                  outpkg: mocks
