@@ -57,6 +57,7 @@ type BoostService struct {
 	chainID       string
 	managerPubkey *bls.PublicKey
 
+	// TODO: the reboot situation is not implemented, should add later when we finishing up with e2e tests
 	registrationEpoch uint64
 	optOutEpoch       uint64
 	registrationL     sync.RWMutex
