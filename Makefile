@@ -23,7 +23,7 @@ v:
 
 .PHONY: build
 build:
-	CGO_ENABLED=0 go build $(GO_BUILD_FLAGS) -o mev-boost
+	CGO_CFLAGS="-O -D__BLST_PORTABLE__" CGO_ENABLED=1 go build $(GO_BUILD_FLAGS) -o mev-boost
 
 .PHONY: build-testcli
 build-testcli:
@@ -31,7 +31,7 @@ build-testcli:
 
 .PHONY: test
 test:
-	CGO_ENABLED=0 go test ./...
+	go test ./...
 
 .PHONY: test-race
 test-race:

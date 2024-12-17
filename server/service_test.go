@@ -38,8 +38,6 @@ func newTestBackend(t *testing.T) *testBackend {
 		managerSk: sk,
 	}
 
-	pkBytes := pk.Bytes()
-
 	testLog.Logger.SetLevel(logrus.DebugLevel)
 
 	opts := BoostServiceOpts{
@@ -47,7 +45,7 @@ func newTestBackend(t *testing.T) *testBackend {
 		ListenAddr:    "localhost:12345",
 		ArcadiaURL:    "localhost:9090",
 		ChainID:       "0x96",
-		ManagerPubkey: hexutil.Encode(pkBytes[:]),
+		ManagerPubkey: pk,
 
 		Mocking: true,
 	}

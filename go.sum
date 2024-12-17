@@ -2,10 +2,10 @@ cloud.google.com/go v0.26.0/go.mod h1:aQUYkXzVsufM+DwF1aE+0xfcU+56JwCaLick0ClmMT
 filippo.io/edwards25519 v1.0.0 h1:0wAIcmJUqRdI8IJ/3eGi5/HwXZWPujYXXlkrQogz0Ek=
 filippo.io/edwards25519 v1.0.0/go.mod h1:N1IkdkCkiLB6tki+MYJoSx2JTY9NUlxZE7eHn5EwJns=
 github.com/AndreasBriese/bbloom v0.0.0-20190306092124-e2d15f34fcf9/go.mod h1:bOvUY6CB00SOBii9/FifXqc0awNKxLFCL/+pkDPuyl8=
-github.com/AnomalyFi/hypersdk v0.9.7 h1:D/a7kzR1+uScVa4qqn75kViK3JtTI4qsYIfwZZCYro8=
-github.com/AnomalyFi/hypersdk v0.9.7/go.mod h1:4vquPvlEBs4i3uApYzE73Ghv/hB2GdFybf0m8fnU3DU=
-github.com/AnomalyFi/nodekit-seq v0.9.17-sidecar.4 h1:APvMUgf0nLNnv4T1gw6P/qZsgCn2PPgdj6gwEp7RQvI=
-github.com/AnomalyFi/nodekit-seq v0.9.17-sidecar.4/go.mod h1:Cp1nUtHrdUzdmz5jXPRB/L765Ki1xYIwMM03duL3Be0=
+github.com/AnomalyFi/hypersdk v0.9.7-arcadia.7 h1:SjoKEjhJ1lWLqwyv/SaiHQnFQooPv82vcu/7EhcT1ww=
+github.com/AnomalyFi/hypersdk v0.9.7-arcadia.7/go.mod h1:0Vj2PdwSFN7pat4Sno39IfmtOiv/gO9mxZXyRKnoKtI=
+github.com/AnomalyFi/nodekit-seq v0.9.17-sidecar.8 h1:eYWZakaw9PB+gzdG2qDjl6BcQvPRT46uzzgeSR0CZeI=
+github.com/AnomalyFi/nodekit-seq v0.9.17-sidecar.8/go.mod h1:uVcU5dGME9YCf/Glya5KqGU7J8V+nDZ3ZA8p+GO44No=
 github.com/BurntSushi/toml v0.3.1/go.mod h1:xHWCNGjB5oqiDr8zfno3MHue2Ht5sIBksp03qcyfWMU=
 github.com/BurntSushi/toml v1.2.0 h1:Rt8g24XnyGTyglgET/PRUNlrUeu9F5L+7FilkXfZgs0=
 github.com/BurntSushi/toml v1.2.0/go.mod h1:CxXYINrC8qIiEnFrOxCa7Jy5BFHlXnUU2pbicEuybxQ=

@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 	"github.com/ethereum/go-ethereum/common/hexutil"
 
 	"github.com/AnomalyFi/hypersdk/chain"
-	"github.com/AnomalyFi/hypersdk/crypto/ed25519"
 
 	"github.com/AnomalyFi/anchor/arcadia"
 	"github.com/AnomalyFi/anchor/common"
@@ -70,9 +68,10 @@ type BoostServiceOpts struct {
 
 	ArcadiaURL    string
 	ChainID       string
-	ManagerPubkey string // for rollup registration & exits
+	ManagerPubkey *bls.PublicKey // for rollup registration & exits
 
-	Mocking bool
+	Mocking   bool
+	SeqClient ISeqClient
 }
 
 // BoostService - the mev-boost service
@@ -89,69 +88,28 @@ type BoostService struct {
 	registrationL    sync.RWMutex
 	optOutEpoch      uint64
 
-	// TODO: to be removed?
-	optOutCheck  *bool
-	optOutCheckL sync.Mutex
-
-	mocking bool
-
 	seq ISeqClient
 }
 
 // NewBoostService created a new BoostService
 func NewBoostService(opts BoostServiceOpts) (*BoostService, error) {
-	seqSiginingKeyBytes, err := hex.DecodeString(config.SeqSigningKey)
+	_, err := url.Parse(opts.ArcadiaURL)
 	if err != nil {
 		return nil, err
 	}
-	seqSigningKey := ed25519.PrivateKey(seqSiginingKeyBytes)
-	seqChainID, err := ids.FromString(config.SeqChainID)
-	if err != nil {
-		return nil, err
-	}
-
-	var seqClient ISeqClient = nil
-	if !opts.Mocking {
-		seqCli, err := NewSeqClient(seqSigningKey, config.SeqURI, uint32(config.SeqNetworkID), seqChainID)
-		if err != nil {
-			return nil, err
-		}
-
-		seqClient = seqCli
-	}
-
-	optOut := false
-
-	_, err = url.Parse(opts.ArcadiaURL)
-	if err != nil {
-		return nil, err
-	}
-
-	managerPkBytes, err := hexutil.Decode(opts.ManagerPubkey)
-	if err != nil {
-		return nil, err
-	}
-	managerPk, err := bls.PublicKeyFromBytes(managerPkBytes)
-	if err != nil {
-		return nil, err
-	}
-
 	arcadiaClient, err := arcadia.NewArcadiaClient(opts.Log, opts.ArcadiaURL)
 	if err != nil {
 		return nil, err
 	}
 
 	return &BoostService{
-		listenAddr: opts.ListenAddr,
-		log:        opts.Log,
-
-		arcadiaClient: arcadiaClient,
-		optOutCheck:   &optOut,
+		log:           opts.Log,
+		listenAddr:    opts.ListenAddr,
 		chainID:       opts.ChainID,
-		managerPubkey: managerPk,
+		managerPubkey: opts.ManagerPubkey,
 
-		mocking: opts.Mocking,
-		seq:     seqClient,
+		seq:           opts.SeqClient,
+		arcadiaClient: arcadiaClient,
 	}, nil
 }
 
