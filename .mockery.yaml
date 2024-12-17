@@ -1,6 +1,6 @@
 with-expecter: true
 packages:
-    github.com/AnomalyFi/anchor/server:
+    github.com/AnomalyFi/sidecar/server:
         # place your package-specific config here
         config:
         interfaces:
@@ -10,7 +10,7 @@ packages:
                 config:
                   dir: server/mocks
                   outpkg: mocks
-    github.com/AnomalyFi/anchor/arcadia:
+    github.com/AnomalyFi/sidecar/arcadia:
         # place your package-specific config here
         config:
         interfaces:

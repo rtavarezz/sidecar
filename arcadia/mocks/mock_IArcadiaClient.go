@@ -3,7 +3,7 @@
 package mocks
 
 import (
-	arcadia "github.com/AnomalyFi/anchor/arcadia"
+	arcadia "github.com/AnomalyFi/sidecar/arcadia"
 	mock "github.com/stretchr/testify/mock"
 )
 

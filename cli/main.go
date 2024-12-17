@@ -9,9 +9,9 @@ import (
 	abls "github.com/AnomalyFi/hypersdk/crypto/bls"
 	"github.com/ava-labs/avalanchego/ids"
 
-	"github.com/AnomalyFi/anchor/common"
-	"github.com/AnomalyFi/anchor/config"
-	"github.com/AnomalyFi/anchor/server"
+	"github.com/AnomalyFi/sidecar/common"
+	"github.com/AnomalyFi/sidecar/config"
+	"github.com/AnomalyFi/sidecar/server"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/flashbots/go-boost-utils/bls"
 	"github.com/sirupsen/logrus"
@@ -42,8 +42,8 @@ var (
 	// arcadia
 	arcadiaURL = flag.String("arcadia-url", "http://localhost:3000", "arcadia url")
 	// this manager bls secret-key is the rollup sequencer secret key, which is used for auth when getPayload
-	managerSecrectKey = flag.String("manager-secret-key", "0xsk", "manager's bls secret key")
-	chainID           = flag.String("chain-id", "0x96", "chain id of the paired rollup")
+	managerSecretKey = flag.String("manager-secret-key", "0xsk", "manager's bls secret key")
+	chainID          = flag.String("chain-id", "0x96", "chain id of the paired rollup")
 
 	// seq
 	seqURI       = flag.String("seq-url", "http://seq.url", "seq url")
@@ -70,7 +70,7 @@ func Main() {
 		log.WithError(err).Fatal("failed setting up logging")
 	}
 
-	managerSKBytes, err := hexutil.Decode(*managerSecrectKey)
+	managerSKBytes, err := hexutil.Decode(*managerSecretKey)
 	if err != nil {
 		log.WithError(err).Fatal("unable to decode manager secret key")
 	}
@@ -97,7 +97,7 @@ func Main() {
 		log.WithError(err).Fatal("unable to instantiate SEQ client")
 	}
 
-	opts := server.BoostServiceOpts{
+	opts := server.SidecarServiceOpts{
 		Log:           log,
 		ListenAddr:    *listenAddr,
 		ArcadiaURL:    *arcadiaURL,
@@ -106,7 +106,7 @@ func Main() {
 
 		SeqClient: seqCli,
 	}
-	service, err := server.NewBoostService(opts)
+	service, err := server.NewSidecarService(opts)
 	if err != nil {
 		log.WithError(err).Fatal("failed creating the server")
 	}

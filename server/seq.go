@@ -5,7 +5,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AnomalyFi/anchor/common"
 	hactions "github.com/AnomalyFi/hypersdk/actions"
 	"github.com/AnomalyFi/hypersdk/chain"
 	"github.com/AnomalyFi/hypersdk/crypto/bls"
@@ -16,6 +15,7 @@ import (
 	"github.com/AnomalyFi/nodekit-seq/actions"
 	"github.com/AnomalyFi/nodekit-seq/auth"
 	srpc "github.com/AnomalyFi/nodekit-seq/rpc"
+	"github.com/AnomalyFi/sidecar/common"
 	"github.com/ava-labs/avalanchego/ids"
 	"github.com/ethereum/go-ethereum/log"
 )

@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/AnomalyFi/anchor/cli"
+	"github.com/AnomalyFi/sidecar/cli"
 )
 
 func main() {

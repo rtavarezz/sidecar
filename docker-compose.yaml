@@ -7,7 +7,7 @@ services:
     ports:
       - "$RPC_PORT:18550"
     entrypoint:
-      - "/app/mev-boost"
+      - "/app/sidecar"
       - "--arcadia-url=${ARCADIA_URL}"
       - "--manager-secret-key=${MANAGER_SECRET_KEY}"
       - "--chain-id=${CHAIN_ID}"

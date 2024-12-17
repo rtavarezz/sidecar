@@ -5,7 +5,7 @@ package mocks
 import (
 	context "context"
 
-	common "github.com/AnomalyFi/anchor/common"
+	common "github.com/AnomalyFi/sidecar/common"
 
 	ids "github.com/ava-labs/avalanchego/ids"
 

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/AnomalyFi/anchor/common"
+	"github.com/AnomalyFi/sidecar/common"
 	"github.com/sirupsen/logrus"
 )
 

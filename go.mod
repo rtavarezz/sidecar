@@ -1,4 +1,4 @@
-module github.com/AnomalyFi/anchor
+module github.com/AnomalyFi/sidecar
 
 go 1.22.8
 

@@ -8,12 +8,12 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/AnomalyFi/anchor/arcadia"
-	marcadia "github.com/AnomalyFi/anchor/arcadia/mocks"
-	"github.com/AnomalyFi/anchor/common"
-	mseq "github.com/AnomalyFi/anchor/server/mocks"
 	"github.com/AnomalyFi/hypersdk/codec"
 	"github.com/AnomalyFi/nodekit-seq/auth"
+	"github.com/AnomalyFi/sidecar/arcadia"
+	marcadia "github.com/AnomalyFi/sidecar/arcadia/mocks"
+	"github.com/AnomalyFi/sidecar/common"
+	mseq "github.com/AnomalyFi/sidecar/server/mocks"
 	"github.com/ava-labs/avalanchego/ids"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/flashbots/go-boost-utils/bls"
@@ -25,7 +25,7 @@ import (
 const testChainID = "0x96"
 
 type testBackend struct {
-	boost          *BoostService
+	boost          *SidecarService
 	managerSk      *bls.SecretKey
 	mockSeq        *mseq.MockISeqClient
 	mockArcadiaCli *marcadia.MockIArcadiaClient
@@ -43,7 +43,7 @@ func newTestBackend(t *testing.T) *testBackend {
 
 	testLog.Logger.SetLevel(logrus.DebugLevel)
 
-	opts := BoostServiceOpts{
+	opts := SidecarServiceOpts{
 		Log:           testLog,
 		ListenAddr:    "localhost:12345",
 		ArcadiaURL:    "localhost:9090",
@@ -52,7 +52,7 @@ func newTestBackend(t *testing.T) *testBackend {
 
 		Mocking: true,
 	}
-	service, err := NewBoostService(opts)
+	service, err := NewSidecarService(opts)
 	require.NoError(t, err)
 
 	mockSeqCli := mseq.NewMockISeqClient(t)
