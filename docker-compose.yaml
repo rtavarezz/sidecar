@@ -9,8 +9,11 @@ services:
     entrypoint:
       - "/app/mev-boost"
       - "--arcadia-url=${ARCADIA_URL}"
-      - "--manager-pubkey=${MANAGER_PUBKEY}"
+      - "--manager-secret-key=${MANAGER_SECRET_KEY}"
       - "--chain-id=${CHAIN_ID}"
+      - "--seq-url=${SEQ_URL}"
+      - "--seq-network-id=${SEQ_NETWORK_ID}"
+      - "--seq-chain-id=${SEQ_CHAIN_ID}"
     environment:
       - "LOG_LEVEL=debug"
       - "BOOST_LISTEN_ADDR=0.0.0.0:18550"
