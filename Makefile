@@ -23,7 +23,7 @@ v:
 
 .PHONY: build
 build:
-	CGO_CFLAGS="-O -D__BLST_PORTABLE__" CGO_ENABLED=1 go build $(GO_BUILD_FLAGS) -o mev-boost
+	CGO_CFLAGS="-O -D__BLST_PORTABLE__" CGO_ENABLED=1 go build $(GO_BUILD_FLAGS) -o sidecar
 
 .PHONY: build-testcli
 build-testcli:
@@ -76,9 +76,9 @@ run-mergemock-integration: build
 
 .PHONY: docker-image
 docker-image:
-	DOCKER_BUILDKIT=1 docker build --platform linux/amd64 --build-arg VERSION=${VERSION} . -t mev-boost
-	docker tag mev-boost:latest ${DOCKER_REPO}:${VERSION}
-	docker tag mev-boost:latest ${DOCKER_REPO}:latest
+	DOCKER_BUILDKIT=1 docker build --platform linux/amd64 --build-arg VERSION=${VERSION} . -t sidecar
+	docker tag sidecar:latest ${DOCKER_REPO}:${VERSION}
+	docker tag sidecar:latest ${DOCKER_REPO}:latest
 
 .PHONY: clean
 clean:

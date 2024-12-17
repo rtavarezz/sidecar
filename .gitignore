@@ -20,7 +20,7 @@
 # IntelliJ
 .idea
 .ijwb
-/mev-boost
+/sidecar
 /test-cli
 /tmp
 /dist

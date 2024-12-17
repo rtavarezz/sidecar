@@ -47,7 +47,7 @@ type SidecarServiceOpts struct {
 	SeqClient ISeqClient
 }
 
-// SidecarService - the mev-boost service
+// SidecarService - the sidecar service
 type SidecarService struct {
 	listenAddr string
 	srv        *http.Server

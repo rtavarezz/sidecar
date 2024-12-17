@@ -37,7 +37,7 @@ var (
 	logService   = flag.String("log-service", defaultLogServiceTag, "add a 'service=...' tag to all log messages")
 	logNoVersion = flag.Bool("log-no-version", defaultDisableLogVersion, "disables adding the version to every log entry")
 
-	listenAddr = flag.String("addr", defaultListenAddr, "listen-address for mev-boost server")
+	listenAddr = flag.String("addr", defaultListenAddr, "listen-address for sidecar server")
 
 	// arcadia
 	arcadiaURL = flag.String("arcadia-url", "http://localhost:3000", "arcadia url")
@@ -53,14 +53,14 @@ var (
 
 var log = logrus.NewEntry(logrus.New())
 
-// Main starts the mev-boost cli
+// Main starts the sidecar cli
 func Main() {
 	// parse flags and get started
 	flag.Parse()
 
 	// perhaps only print the version
 	if *printVersion {
-		fmt.Printf("mev-boost %s\n", config.Version) //nolint
+		fmt.Printf("sidecar %s\n", config.Version) //nolint
 		return
 	}
 
@@ -146,9 +146,9 @@ func setupLogging() error {
 	addVersionToLogs := !*logNoVersion
 	if addVersionToLogs {
 		log = log.WithField("version", config.Version)
-		log.Infof("starting mev-boost")
+		log.Infof("starting sidecar")
 	} else {
-		log.Infof("starting mev-boost %s", config.Version)
+		log.Infof("starting sidecar %s", config.Version)
 	}
 	log.Debug("debug logging enabled")
 	return nil
