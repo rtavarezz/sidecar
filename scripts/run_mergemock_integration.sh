@@ -15,10 +15,10 @@ MERGEMOCK_BIN=${MERGEMOCK_BIN:-./mergemock}
 trap 'kill -9 $(jobs -p)' exit
 
 #
-# Start mev-boost.
+# Start sidecar.
 #
-$PROJECT_DIR/mev-boost -mainnet -relays http://0x821961b64d99b997c934c22b4fd6109790acf00f7969322c4e9dbf1ca278c333148284c01c5ef551a1536ddd14b178b9@127.0.0.1:28545 &
-echo "Waiting for mev-boost to become available..."
+$PROJECT_DIR/sidecar -mainnet -relays http://0x821961b64d99b997c934c22b4fd6109790acf00f7969322c4e9dbf1ca278c333148284c01c5ef551a1536ddd14b178b9@127.0.0.1:28545 &
+echo "Waiting for sidecar to become available..."
 while ! nc -z localhost 18550; do
   sleep 0.1
 done

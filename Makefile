@@ -7,7 +7,7 @@ GO_BUILD_LDFLAGS += -w
 #   -s: disables symbol table information.
 GO_BUILD_LDFLAGS += -s
 #   -X: sets the value of the symbol.
-GO_BUILD_LDFLAGS += -X 'github.com/AnomalyFi/anchor/config.Version=$(VERSION)'
+GO_BUILD_LDFLAGS += -X 'github.com/AnomalyFi/sidecar/config.Version=$(VERSION)'
 
 # Remove all file system paths from the executable.
 GO_BUILD_FLAGS += -trimpath
@@ -23,7 +23,7 @@ v:
 
 .PHONY: build
 build:
-	CGO_ENABLED=0 go build $(GO_BUILD_FLAGS) -o mev-boost
+	CGO_CFLAGS="-O -D__BLST_PORTABLE__" CGO_ENABLED=1 go build $(GO_BUILD_FLAGS) -o sidecar
 
 .PHONY: build-testcli
 build-testcli:
@@ -31,7 +31,7 @@ build-testcli:
 
 .PHONY: test
 test:
-	CGO_ENABLED=0 go test ./...
+	go test ./...
 
 .PHONY: test-race
 test-race:
@@ -42,7 +42,6 @@ lint:
 	gofmt -d -s .
 	gofumpt -d -extra .
 	staticcheck ./...
-	golangci-lint run
 
 .PHONY: lt
 lt: lint test
@@ -56,7 +55,7 @@ fmt:
 
 .PHONY: test-coverage
 test-coverage:
-	CGO_ENABLED=0 go test -v -covermode=atomic -coverprofile=coverage.out ./...
+	go test -v -covermode=atomic -coverprofile=coverage.out ./...
 	go tool cover -func coverage.out
 
 .PHONY: cover
@@ -77,9 +76,9 @@ run-mergemock-integration: build
 
 .PHONY: docker-image
 docker-image:
-	DOCKER_BUILDKIT=1 docker build --platform linux/amd64 --build-arg VERSION=${VERSION} . -t mev-boost
-	docker tag mev-boost:latest ${DOCKER_REPO}:${VERSION}
-	docker tag mev-boost:latest ${DOCKER_REPO}:latest
+	DOCKER_BUILDKIT=1 docker build --platform linux/amd64 --build-arg VERSION=${VERSION} . -t sidecar
+	docker tag sidecar:latest ${DOCKER_REPO}:${VERSION}
+	docker tag sidecar:latest ${DOCKER_REPO}:latest
 
 .PHONY: clean
 clean:

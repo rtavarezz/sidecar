@@ -1,5 +1,6 @@
 # The Composable Sidecar
 
+
 1.) Rollups opt-in for registration through sidecar, which forwards the information to be stored in SEQ. This ensures their inclusion in the auction at epoch 
 n on Arcadia.
 

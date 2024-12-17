@@ -83,10 +83,10 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@v3
         with:
-          name: mev-boost-build
+          name: sidecar-build
           path: |
-            dist/mev-boost*.tar.gz
-            dist/mev-boost*.txt
+            dist/sidecar*.tar.gz
+            dist/sidecar*.txt
 
   release:
     needs: build-all
@@ -108,13 +108,13 @@ jobs:
       - name: Download binaries
         uses: actions/download-artifact@v3
         with:
-          name: mev-boost-build
+          name: sidecar-build
           path: ./build
       - name: Merge checksum file
         run: |
           cd ./build
-          cat ./mev-boost*checksums.txt >> checksums.txt
-          rm ./mev-boost*checksums.txt
+          cat ./sidecar*checksums.txt >> checksums.txt
+          rm ./sidecar*checksums.txt
       - name: Release
         uses: goreleaser/goreleaser-action@v3
         with:
