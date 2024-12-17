@@ -1,9 +1,11 @@
 package server
 
-import "fmt"
+import "errors"
 
-// ErrMissingRelayPubkey is returned if a new RelayEntry URL has no public key.
-var ErrMissingRelayPubkey = fmt.Errorf("missing relay public key")
-
-// ErrPointAtInfinityPubkey is returned if a new RelayEntry URL has an all-zero public key.
-var ErrPointAtInfinityPubkey = fmt.Errorf("relay public key cannot be the point-at-infinity")
+var (
+	ErrRegistrationTxNotIncluded = errors.New("registration tx not included")
+	ErrOptoutTxNotIncluded       = errors.New("opt-out tx not included")
+	ErrUnableToGetPayload        = errors.New("unable to get payload")
+	ErrUnableToMarshalPayload    = errors.New("unable to marshal payload request")
+	ErrUnauthenticated           = errors.New("not authenticated")
+)

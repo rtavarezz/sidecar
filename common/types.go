@@ -26,7 +26,7 @@ type RollupOptOutResponse struct {
 	Epoch uint64 `json:"epoch"`
 }
 
-const HEADER_ROLLUP_SIG = "X-ROLLUP-SEQ-SIG"
+const RollupSigHeader = "X-ROLLUP-SEQ-SIG"
 
 type GetPayloadRequest struct {
 	ChainID     string `json:"chainId"`

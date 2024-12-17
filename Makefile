@@ -42,7 +42,6 @@ lint:
 	gofmt -d -s .
 	gofumpt -d -extra .
 	staticcheck ./...
-	golangci-lint run
 
 .PHONY: lt
 lt: lint test

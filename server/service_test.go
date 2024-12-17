@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -81,7 +80,6 @@ func (be *testBackend) request(t *testing.T, method, path string, payload any) *
 	case pathRegisterRollup:
 		sig := managerSign(t, be.managerSk, payload)
 		sigBytes := sig.Bytes()
-		fmt.Printf("sig: %s\n", hexutil.Encode(sigBytes[:]))
 		sigStr = hexutil.Encode(sigBytes[:])
 	case pathGetPayload:
 		rollupSig := rollupSign(t, be.managerSk, payload)
@@ -99,8 +97,8 @@ func (be *testBackend) request(t *testing.T, method, path string, payload any) *
 	}
 
 	require.NoError(t, err)
-	req.Header.Set(MANAGER_SIG, sigStr)
-	req.Header.Set(common.HEADER_ROLLUP_SIG, rollupSigStr)
+	req.Header.Set(ManagerSigHeader, sigStr)
+	req.Header.Set(common.RollupSigHeader, rollupSigStr)
 	rr := httptest.NewRecorder()
 	be.boost.getRouter().ServeHTTP(rr, req)
 	return rr
@@ -131,7 +129,6 @@ func TestRegisterRollup(t *testing.T) {
 		backend.mockSeq.EXPECT().RegisterRollup(mock.Anything, &regReq).Return(testTxID, uint64(10), nil)
 
 		rr := backend.request(t, http.MethodPost, pathRegisterRollup, regReq)
-		fmt.Printf("resp: %s\n", rr.Body.String())
 		require.Equal(t, http.StatusOK, rr.Code)
 
 		regResp := new(common.RollupRegistrationResponse)
@@ -159,7 +156,7 @@ func TestRegisterRollup(t *testing.T) {
 
 		testTxID := ids.GenerateTestID()
 		backend := newTestBackend(t)
-		backend.mockSeq.EXPECT().RegisterRollup(mock.Anything, &regReq).Return(testTxID, uint64(0), fmt.Errorf("unable to register"))
+		backend.mockSeq.EXPECT().RegisterRollup(mock.Anything, &regReq).Return(testTxID, uint64(0), ErrRegistrationTxNotIncluded)
 
 		rr := backend.request(t, http.MethodPost, pathRegisterRollup, regReq)
 		require.Equal(t, http.StatusBadRequest, rr.Code)
@@ -260,12 +257,14 @@ func TestGetPayload(t *testing.T) {
 }
 
 func managerSign(t *testing.T, sk *bls.SecretKey, payload any) *bls.Signature {
+	t.Helper()
 	payloadBytes, err := json.Marshal(payload)
 	require.NoError(t, err)
 	return bls.Sign(sk, payloadBytes)
 }
 
 func rollupSign(t *testing.T, sk *bls.SecretKey, payload any) *bls.Signature {
+	t.Helper()
 	payloadBytes, err := json.Marshal(payload)
 	require.NoError(t, err)
 	payloadHash, err := common.Sha256HashPayload(payloadBytes)

@@ -49,7 +49,7 @@ func (ac *ArcadiaClient) GetPayload(payloadReq *GetPayloadRequest, sig string) (
 	}
 
 	// Create a new HTTP POST request
-	req, err := http.NewRequest("POST", endpoint, bytes.NewBuffer(jsonData))
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewBuffer(jsonData))
 	if err != nil {
 		ac.logger.WithError(err).Warn("unable to create http request")
 		return nil, err
@@ -57,7 +57,7 @@ func (ac *ArcadiaClient) GetPayload(payloadReq *GetPayloadRequest, sig string) (
 
 	// Set headers
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(common.HEADER_ROLLUP_SIG, sig)
+	req.Header.Set(common.RollupSigHeader, sig)
 
 	// Execute the request
 	client := &http.Client{}
@@ -71,12 +71,9 @@ func (ac *ArcadiaClient) GetPayload(payloadReq *GetPayloadRequest, sig string) (
 	respPayload := make([]byte, 0)
 	if _, err := resp.Body.Read(respPayload); err != nil {
 		ac.logger.WithError(err).Warn("unable to read payload from response body")
-		return nil, nil
+		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		if err != nil {
-			return nil, fmt.Errorf("unable to register rollup: %s", err.Error())
-		}
 		return nil, fmt.Errorf("unable to register rollup: %s", string(respPayload))
 	}
 

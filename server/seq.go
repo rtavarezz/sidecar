@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
 
@@ -46,10 +45,8 @@ type SeqClient struct {
 
 	epochNumber  uint64
 	epochNumberL sync.RWMutex
-	// TODO: is it epoch, num of exits or epoch, bool for if an exited occurred?
-	// feel like we need a counter to see how many exits occurred at epoch or no?
-	epochMap *ShardedMap[uint64, int]
-	epochL   sync.Mutex
+
+	epochL sync.Mutex
 
 	// ETH Chain related
 	Namespace []byte // ChainID bytes
@@ -65,9 +62,6 @@ type SeqClient struct {
 
 func NewSeqClient(signer *bls.PrivateKey, uri string, networkID uint32, chainID ids.ID) (*SeqClient, error) {
 	log.Info("initializing SEQ", "url", uri, "chainID", chainID, "sk", signer)
-	hashFn := func(key uint64) uint64 { return key }
-	// TODO: double check map below, unsure on size and numShards
-	epochMap := NewShardedMap[uint64, int](1024, 16, hashFn)
 	hcli := hrpc.NewJSONRPCClient(uri)
 	scli := srpc.NewJSONRPCClient(uri, networkID, chainID)
 	parser, err := scli.Parser(context.TODO())
@@ -85,7 +79,8 @@ func NewSeqClient(signer *bls.PrivateKey, uri string, networkID uint32, chainID 
 
 	stopSig := make(chan struct{})
 	ctx := context.Background()
-	ctx, _ = context.WithDeadline(ctx, time.Now().Add(3*time.Second))
+	ctx, cancel := context.WithDeadline(ctx, time.Now().Add(3*time.Second))
+	defer cancel()
 
 	epochNumber, err := hcli.GetCurrentEpoch()
 	if err != nil {
@@ -110,10 +105,9 @@ func NewSeqClient(signer *bls.PrivateKey, uri string, networkID uint32, chainID 
 
 		parser:        parser,
 		ChainID:       chainID,
-		NetworkID:     uint32(networkID),
+		NetworkID:     networkID,
 		BuilderPubKey: *builderPubKey,
 		epochNumber:   epochNumber,
-		epochMap:      epochMap,
 
 		stop: stopSig,
 	}
@@ -127,7 +121,7 @@ func NewSeqClient(signer *bls.PrivateKey, uri string, networkID uint32, chainID 
 				log.Info("stopping as receiving stop signal")
 				return
 			default:
-				bctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+				bctx, cancel := context.WithTimeout(ctx, SeqBlockTime)
 				blk, _, _, _, err := wsCli.ListenBlock(bctx, parser)
 				cancel()
 				if err != nil {
@@ -141,7 +135,7 @@ func NewSeqClient(signer *bls.PrivateKey, uri string, networkID uint32, chainID 
 				// TODO: Add SEQ ws method to listen to auction transaction and track epoch changes?
 				if blk.Hght%6 == 0 {
 					client.epochL.Lock()
-					client.epochNumber += 1
+					client.epochNumber++
 					builderPubKey, err := client.srpc.GetBuilder(ctx, client.epochNumber)
 					client.BuilderPubKey = *builderPubKey
 					if err != nil {
@@ -182,34 +176,18 @@ func (s *SeqClient) CurrentEpoch() uint64 {
 	return s.epochNumber
 }
 
-func (s *SeqClient) CheckCache(epoch uint64) bool {
-	_, ok := s.epochMap.Get(epoch)
-	return ok
-}
+// TODO: update this to query SEQ API instead
+// func (s *SeqClient) IsEpochExited(epoch uint64) int {
+// 	s.epochL.Lock()
+// 	defer s.epochL.Unlock()
 
-func (s *SeqClient) MarkEpochExit(epoch uint64) {
-	s.epochL.Lock()
-	defer s.epochL.Unlock()
+// 	count, ok := s.epochMap.Get(epoch)
+// 	if ok {
+// 		return count
+// 	}
 
-	count, ok := s.epochMap.Get(epoch)
-	if ok {
-		s.epochMap.Put(epoch, count+1)
-	} else {
-		s.epochMap.Put(epoch, 1)
-	}
-}
-
-func (s *SeqClient) IsEpochExited(epoch uint64) int {
-	s.epochL.Lock()
-	defer s.epochL.Unlock()
-
-	count, ok := s.epochMap.Get(epoch)
-	if ok {
-		return count
-	}
-
-	return 0
-}
+// 	return 0
+// }
 
 func (s *SeqClient) SeqHead() *chain.StatefulBlock {
 	s.blockHeadL.Lock()
@@ -303,7 +281,7 @@ func (s *SeqClient) RegisterRollup(ctx context.Context, registration *common.Rol
 	}
 
 	if !success {
-		return ids.Empty, 0, fmt.Errorf("registration tx no included")
+		return ids.Empty, 0, ErrRegistrationTxNotIncluded
 	}
 
 	return txID, entranceEpoch, err
@@ -376,7 +354,7 @@ func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.Rollu
 	}
 
 	if !success {
-		return ids.Empty, 0, fmt.Errorf("registration tx no included")
+		return ids.Empty, 0, ErrOptoutTxNotIncluded
 	}
 
 	return txID, entranceEpochNumber, nil
