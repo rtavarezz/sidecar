@@ -2,21 +2,28 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
+	"github.com/AnomalyFi/anchor/common"
+	hactions "github.com/AnomalyFi/hypersdk/actions"
 	"github.com/AnomalyFi/hypersdk/chain"
 	"github.com/AnomalyFi/hypersdk/crypto/bls"
+	"github.com/AnomalyFi/hypersdk/fees"
 	"github.com/AnomalyFi/hypersdk/pubsub"
 	hrpc "github.com/AnomalyFi/hypersdk/rpc"
+	"github.com/AnomalyFi/hypersdk/utils"
+	"github.com/AnomalyFi/nodekit-seq/actions"
+	"github.com/AnomalyFi/nodekit-seq/auth"
 	srpc "github.com/AnomalyFi/nodekit-seq/rpc"
 	"github.com/ava-labs/avalanchego/ids"
 	"github.com/ethereum/go-ethereum/log"
 )
 
 type ISeqClient interface {
-	// RegisterRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, error)
-	// OptOutRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error)
+	RegisterRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error)
+	OptOutRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error)
 	CurrentEpoch() uint64
 	Pubkey() []byte
 }
@@ -143,7 +150,7 @@ func NewSeqClient(signer *bls.PrivateKey, uri string, networkID uint32, chainID 
 					client.epochL.Unlock()
 				}
 
-				// query next proposer on receiving a new block, this save us time while we do compuating during round trip
+				// query next proposer on receiving a new block, this save us time while we do computing during round trip
 				nextProposer, err := client.nextProposer(ctx, blk.Hght+1)
 				client.proposerL.Lock()
 				if err != nil {
@@ -230,128 +237,150 @@ func (s *SeqClient) nextProposer(ctx context.Context, height uint64) (*hrpc.Vali
 	return s.hrpc.NextProposer(ctx, height)
 }
 
-// func (s *SeqClient) RegisterRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, error) {
-// 	parser := s.parser
+func (s *SeqClient) RegisterRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error) {
+	parser := s.parser
 
-// 	unitPrices, err := s.hrpc.UnitPrices(ctx, true)
-// 	if err != nil {
-// 		return ids.Empty, err
-// 	}
+	unitPrices, err := s.hrpc.UnitPrices(ctx, true)
+	if err != nil {
+		return ids.Empty, 0, err
+	}
 
-// 	pubkey := s.signer.PublicKey()
-// 	rsender := auth.NewED25519Address(pubkey)
+	s.epochNumberL.RLock()
+	entranceEpoch := s.epochNumber + 2
+	s.epochNumberL.RUnlock()
 
-// 	act := actions.RollupRegistration{
-// 		Info: hactions.RollupInfo{
-// 			FeeRecipient: registration.FeeReceipient,
-// 			Namespace:    registration.Namespace,
-// 			// TODO: what is this?
-// 			AuthoritySEQAddress: rsender,
-// 		},
-// 		StartEpoch: s.epochNumber,
-// 		Namespace:  registration.Namespace,
-// 		OpCode:     actions.CreateRollup,
-// 	}
+	pubkey := s.pubkey
+	rsender := auth.NewBLSAddress(pubkey)
 
-// 	now := time.Now().UnixMilli()
-// 	authFactory := auth.NewED25519Factory(s.signer)
+	act := actions.RollupRegistration{
+		Info: hactions.RollupInfo{
+			FeeRecipient:        registration.FeeReceipient,
+			Namespace:           registration.Namespace,
+			AuthoritySEQAddress: rsender,
+		},
+		StartEpoch: entranceEpoch,
+		Namespace:  registration.Namespace,
+		OpCode:     actions.CreateRollup,
+	}
 
-// 	actionRegistry, authRegistry := parser.Registry()
+	now := time.Now().UnixMilli()
+	authFactory := auth.NewBLSFactory(s.signer)
 
-// 	// TODO: a fix for RollupRegistration action on SEQ is needed
-// 	maxUnits, _, err := chain.EstimateUnits(parser.Rules(now), []chain.Action{&act}, authFactory)
-// 	if err != nil {
-// 		return ids.Empty, err
-// 	}
-// 	maxFee, err := fees.MulSum(unitPrices, maxUnits)
-// 	if err != nil {
-// 		return ids.Empty, err
-// 	}
-// 	base := &chain.Base{
-// 		Timestamp: utils.UnixRMilli(now, parser.Rules(now).GetValidityWindow()),
-// 		ChainID:   s.ChainID,
-// 		MaxFee:    maxFee,
-// 	}
+	actionRegistry, authRegistry := parser.Registry()
 
-// 	tx := chain.NewTx(base, []chain.Action{&act})
-// 	tx, err = tx.Sign(authFactory, actionRegistry, authRegistry)
-// 	if err != nil {
-// 		return ids.Empty, err
-// 	}
+	maxUnits, _, err := chain.EstimateUnits(parser.Rules(now), []chain.Action{&act}, authFactory)
+	if err != nil {
+		return ids.Empty, 0, err
+	}
+	maxFee, err := fees.MulSum(unitPrices, maxUnits)
+	if err != nil {
+		return ids.Empty, 0, err
+	}
+	base := &chain.Base{
+		Timestamp: utils.UnixRMilli(now, parser.Rules(now).GetValidityWindow()),
+		ChainID:   s.ChainID,
+		MaxFee:    maxFee,
+	}
 
-// 	txRaw, err := chain.MarshalTxs([]*chain.Transaction{tx})
-// 	if err != nil {
-// 		return ids.Empty, err
-// 	}
+	tx := chain.NewTx(base, []chain.Action{&act})
+	tx, err = tx.Sign(authFactory, actionRegistry, authRegistry)
+	if err != nil {
+		return ids.Empty, 0, err
+	}
 
-// 	return s.hrpc.SubmitTx(ctx, txRaw)
-// }
+	txRaw, err := chain.MarshalTxs([]*chain.Transaction{tx})
+	if err != nil {
+		return ids.Empty, 0, err
+	}
+	txID, err := s.hrpc.SubmitTx(ctx, txRaw)
+	if err != nil {
+		return ids.Empty, 0, err
+	}
 
-// func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error) {
-// 	s.epochNumberL.RLock()
-// 	entranceEpochNumber := s.epochNumber
-// 	s.epochNumberL.RUnlock()
-// 	parser := s.parser
+	success, _, err := s.srpc.WaitForTransaction(ctx, txID)
+	if err != nil {
+		return ids.Empty, 0, err
+	}
 
-// 	unitPrices, err := s.hrpc.UnitPrices(ctx, true)
-// 	if err != nil {
-// 		return ids.Empty, 0, err
-// 	}
+	if !success {
+		return ids.Empty, 0, fmt.Errorf("registration tx no included")
+	}
 
-// 	pubkey := s.pubkey
-// 	rsender := auth.NewBLSFactory(s.signer)
+	return txID, entranceEpoch, err
+}
 
-// 	act := actions.RollupRegistration{
-// 		Info: hactions.RollupInfo{
-// 			FeeRecipient: registration.FeeReceipient,
-// 			Namespace:    registration.Namespace,
-// 			// TODO: what is this?
-// 			AuthoritySEQAddress: rsender,
-// 		},
-// 		// if this epoch number is accepted, then the rollup will after next epoch
-// 		StartEpoch: entranceEpochNumber,
-// 		Namespace:  registration.Namespace,
-// 		OpCode:     actions.DeleteRollup,
-// 	}
+func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error) {
+	s.epochNumberL.RLock()
+	entranceEpochNumber := s.epochNumber + 2
+	s.epochNumberL.RUnlock()
+	parser := s.parser
 
-// 	now := time.Now().UnixMilli()
-// 	authFactory := auth.NewED25519Factory(s.signer)
+	unitPrices, err := s.hrpc.UnitPrices(ctx, true)
+	if err != nil {
+		return ids.Empty, 0, err
+	}
 
-// 	actionRegistry, authRegistry := parser.Registry()
+	pubkey := s.pubkey
+	rsender := auth.NewBLSAddress(pubkey)
 
-// 	// TODO: a fix for RollupRegistration action on SEQ is needed
-// 	maxUnits, _, err := chain.EstimateUnits(parser.Rules(now), []chain.Action{&act}, authFactory)
-// 	if err != nil {
-// 		return ids.Empty, 0, err
-// 	}
-// 	maxFee, err := fees.MulSum(unitPrices, maxUnits)
-// 	if err != nil {
-// 		return ids.Empty, 0, err
-// 	}
-// 	base := &chain.Base{
-// 		Timestamp: utils.UnixRMilli(now, parser.Rules(now).GetValidityWindow()),
-// 		ChainID:   s.ChainID,
-// 		MaxFee:    maxFee,
-// 	}
+	act := actions.RollupRegistration{
+		Info: hactions.RollupInfo{
+			FeeRecipient:        registration.FeeReceipient,
+			Namespace:           registration.Namespace,
+			AuthoritySEQAddress: rsender,
+		},
+		// if this epoch number is accepted, then the rollup will after next epoch
+		StartEpoch: entranceEpochNumber,
+		Namespace:  registration.Namespace,
+		OpCode:     actions.DeleteRollup,
+	}
 
-// 	tx := chain.NewTx(base, []chain.Action{&act})
-// 	tx, err = tx.Sign(authFactory, actionRegistry, authRegistry)
-// 	if err != nil {
-// 		return ids.Empty, 0, err
-// 	}
+	now := time.Now().UnixMilli()
+	authFactory := auth.NewBLSFactory(s.signer)
 
-// 	txRaw, err := chain.MarshalTxs([]*chain.Transaction{tx})
-// 	if err != nil {
-// 		return ids.Empty, 0, err
-// 	}
+	actionRegistry, authRegistry := parser.Registry()
 
-// 	txID, err := s.hrpc.SubmitTx(ctx, txRaw)
-// 	if err != nil {
-// 		return ids.Empty, 0, err
-// 	}
+	maxUnits, _, err := chain.EstimateUnits(parser.Rules(now), []chain.Action{&act}, authFactory)
+	if err != nil {
+		return ids.Empty, 0, err
+	}
+	maxFee, err := fees.MulSum(unitPrices, maxUnits)
+	if err != nil {
+		return ids.Empty, 0, err
+	}
+	base := &chain.Base{
+		Timestamp: utils.UnixRMilli(now, parser.Rules(now).GetValidityWindow()),
+		ChainID:   s.ChainID,
+		MaxFee:    maxFee,
+	}
 
-// 	return txID, entranceEpochNumber + 1, nil
-// }
+	tx := chain.NewTx(base, []chain.Action{&act})
+	tx, err = tx.Sign(authFactory, actionRegistry, authRegistry)
+	if err != nil {
+		return ids.Empty, 0, err
+	}
+
+	txRaw, err := chain.MarshalTxs([]*chain.Transaction{tx})
+	if err != nil {
+		return ids.Empty, 0, err
+	}
+
+	txID, err := s.hrpc.SubmitTx(ctx, txRaw)
+	if err != nil {
+		return ids.Empty, 0, err
+	}
+
+	success, _, err := s.srpc.WaitForTransaction(ctx, txID)
+	if err != nil {
+		return ids.Empty, 0, err
+	}
+
+	if !success {
+		return ids.Empty, 0, fmt.Errorf("registration tx no included")
+	}
+
+	return txID, entranceEpochNumber, nil
+}
 
 func (s *SeqClient) Epoch() uint64 {
 	s.epochNumberL.RLock()

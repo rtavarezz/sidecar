@@ -13,9 +13,13 @@ import (
 	marcadia "github.com/AnomalyFi/anchor/arcadia/mocks"
 	"github.com/AnomalyFi/anchor/common"
 	mseq "github.com/AnomalyFi/anchor/server/mocks"
+	"github.com/AnomalyFi/hypersdk/codec"
+	"github.com/AnomalyFi/nodekit-seq/auth"
+	"github.com/ava-labs/avalanchego/ids"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/flashbots/go-boost-utils/bls"
 	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -103,7 +107,10 @@ func (be *testBackend) request(t *testing.T, method, path string, payload any) *
 }
 
 func TestRegisterRollup(t *testing.T) {
-	t.Run("register with epoch > current epoch + 2", func(t *testing.T) {
+	testID := ids.GenerateTestID()
+	testFeeRecipient := codec.CreateAddress(auth.BLSID, testID)
+
+	t.Run("test response is correct when can register", func(t *testing.T) {
 		_, seqPubkey, err := bls.GenerateNewKeypair()
 		require.NoError(t, err)
 		seqPubkeyBytes := seqPubkey.Bytes()
@@ -113,16 +120,15 @@ func TestRegisterRollup(t *testing.T) {
 		namespace := make([]byte, 8)
 		binary.LittleEndian.PutUint64(namespace, chainID.Uint64())
 
-		regReq := arcadia.RegisterRollup{
+		regReq := common.RollupRegistration{
+			FeeReceipient:   testFeeRecipient,
 			SequencerPubkey: seqPubkeyBytes[:],
 			Namespace:       namespace,
-			Epoch:           10,
 		}
 
+		testTxID := ids.GenerateTestID()
 		backend := newTestBackend(t)
-		backend.mockSeq.EXPECT().Pubkey().Return(seqPubkeyBytes[:])
-		backend.mockSeq.EXPECT().CurrentEpoch().Return(8)
-		backend.mockArcadiaCli.EXPECT().RegisterRollup(&regReq).Return(true, nil)
+		backend.mockSeq.EXPECT().RegisterRollup(mock.Anything, &regReq).Return(testTxID, uint64(10), nil)
 
 		rr := backend.request(t, http.MethodPost, pathRegisterRollup, regReq)
 		fmt.Printf("resp: %s\n", rr.Body.String())
@@ -131,11 +137,11 @@ func TestRegisterRollup(t *testing.T) {
 		regResp := new(common.RollupRegistrationResponse)
 		err = json.NewDecoder(rr.Body).Decode(regResp)
 		require.NoError(t, err)
-		require.True(t, regResp.Success)
-		require.Equal(t, regReq.Epoch, regResp.Epoch)
+		require.Equal(t, uint64(10), regResp.Epoch)
+		require.Equal(t, testTxID, regResp.TxID)
 	})
 
-	t.Run("register with epoch < current epoch + 2", func(t *testing.T) {
+	t.Run("test response is correct when cannot register", func(t *testing.T) {
 		_, seqPubkey, err := bls.GenerateNewKeypair()
 		require.NoError(t, err)
 		seqPubkeyBytes := seqPubkey.Bytes()
@@ -145,33 +151,25 @@ func TestRegisterRollup(t *testing.T) {
 		namespace := make([]byte, 8)
 		binary.LittleEndian.PutUint64(namespace, chainID.Uint64())
 
-		regReq := arcadia.RegisterRollup{
+		regReq := common.RollupRegistration{
+			FeeReceipient:   testFeeRecipient,
 			SequencerPubkey: seqPubkeyBytes[:],
 			Namespace:       namespace,
-			Epoch:           9,
 		}
 
+		testTxID := ids.GenerateTestID()
 		backend := newTestBackend(t)
-		backend.mockSeq.EXPECT().Pubkey().Return(seqPubkeyBytes[:])
-		backend.mockSeq.EXPECT().CurrentEpoch().Return(8)
-
-		expectedReq := regReq
-		expectedReq.Epoch = 10
-		backend.mockArcadiaCli.EXPECT().RegisterRollup(&expectedReq).Return(true, nil)
+		backend.mockSeq.EXPECT().RegisterRollup(mock.Anything, &regReq).Return(testTxID, uint64(0), fmt.Errorf("unable to register"))
 
 		rr := backend.request(t, http.MethodPost, pathRegisterRollup, regReq)
-		fmt.Printf("resp: %s\n", rr.Body.String())
-		require.Equal(t, http.StatusOK, rr.Code)
-
-		regResp := new(common.RollupRegistrationResponse)
-		err = json.NewDecoder(rr.Body).Decode(regResp)
-		require.NoError(t, err)
-		require.True(t, regResp.Success)
-		require.Equal(t, expectedReq.Epoch, regResp.Epoch)
+		require.Equal(t, http.StatusBadRequest, rr.Code)
 	})
 }
 
 func TestOptoutRollup(t *testing.T) {
+	testID := ids.GenerateTestID()
+	testFeeRecipient := codec.CreateAddress(auth.BLSID, testID)
+
 	_, seqPubkey, err := bls.GenerateNewKeypair()
 	require.NoError(t, err)
 	seqPubkeyBytes := seqPubkey.Bytes()
@@ -181,28 +179,30 @@ func TestOptoutRollup(t *testing.T) {
 	namespace := make([]byte, 8)
 	binary.LittleEndian.PutUint64(namespace, chainID.Uint64())
 
-	regReq := arcadia.RegisterRollup{
+	regReq := common.RollupRegistration{
+		FeeReceipient:   testFeeRecipient,
 		SequencerPubkey: seqPubkeyBytes[:],
 		Namespace:       namespace,
-		Epoch:           10,
 	}
 
+	testTxID := ids.GenerateTestID()
 	backend := newTestBackend(t)
-	backend.mockSeq.EXPECT().Pubkey().Return(seqPubkeyBytes[:])
-	backend.mockSeq.EXPECT().CurrentEpoch().Return(8)
-	backend.mockArcadiaCli.EXPECT().RegisterRollup(&regReq).Return(true, nil)
+	backend.mockSeq.EXPECT().OptOutRollup(mock.Anything, &regReq).Return(testTxID, uint64(10), nil)
 
-	rr := backend.request(t, http.MethodPost, pathRegisterRollup, regReq)
-	fmt.Printf("resp: %s\n", rr.Body.String())
+	rr := backend.request(t, http.MethodPost, pathOptOutRollup, regReq)
 	require.Equal(t, http.StatusOK, rr.Code)
 
-	regResp := new(common.RollupRegistrationResponse)
+	regResp := new(common.RollupOptOutResponse)
 	err = json.NewDecoder(rr.Body).Decode(regResp)
 	require.NoError(t, err)
-	require.True(t, regResp.Success)
+	require.Equal(t, uint64(10), regResp.Epoch)
+	require.Equal(t, testTxID, regResp.TxID)
 }
 
 func TestGetPayload(t *testing.T) {
+	testID := ids.GenerateTestID()
+	testFeeRecipient := codec.CreateAddress(auth.BLSID, testID)
+
 	_, seqPubkey, err := bls.GenerateNewKeypair()
 	require.NoError(t, err)
 	seqPubkeyBytes := seqPubkey.Bytes()
@@ -223,15 +223,14 @@ func TestGetPayload(t *testing.T) {
 	require.Equal(t, http.StatusTooEarly, rr.Code)
 
 	// 2. first register
-	regReq := arcadia.RegisterRollup{
+	regReq := common.RollupRegistration{
+		FeeReceipient:   testFeeRecipient,
 		SequencerPubkey: seqPubkeyBytes[:],
 		Namespace:       namespace,
-		Epoch:           10,
 	}
 
-	backend.mockSeq.EXPECT().CurrentEpoch().Once().Return(uint64(8))
-	backend.mockSeq.EXPECT().Pubkey().Return(seqPubkeyBytes[:])
-	backend.mockArcadiaCli.EXPECT().RegisterRollup(&regReq).Return(true, nil)
+	testTxID := ids.GenerateTestID()
+	backend.mockSeq.EXPECT().RegisterRollup(mock.Anything, &regReq).Return(testTxID, uint64(10), nil)
 
 	rr1 := backend.request(t, http.MethodPost, pathRegisterRollup, regReq)
 	require.Equal(t, http.StatusOK, rr1.Code)
@@ -239,8 +238,8 @@ func TestGetPayload(t *testing.T) {
 	regResp := new(common.RollupRegistrationResponse)
 	err = json.NewDecoder(rr1.Body).Decode(regResp)
 	require.NoError(t, err)
-	require.True(t, regResp.Success)
-	require.Equal(t, regReq.Epoch, regResp.Epoch)
+	require.Equal(t, uint64(10), regResp.Epoch)
+	require.Equal(t, testTxID, regResp.TxID)
 
 	// 3. registered then get payload
 	getPayloadReq1 := arcadia.GetPayloadRequest{
@@ -248,7 +247,7 @@ func TestGetPayload(t *testing.T) {
 		BlockNumber: 100,
 	}
 	backend.mockSeq.EXPECT().CurrentEpoch().Once().Return(uint64(10))
-	backend.mockArcadiaCli.EXPECT().GetPayload(&getPayloadReq1).Return(&arcadia.GetPayloadResponse{
+	backend.mockArcadiaCli.EXPECT().GetPayload(&getPayloadReq1, mock.Anything).Return(&arcadia.GetPayloadResponse{
 		Transactions: nil,
 	}, nil)
 	rr2 := backend.request(t, http.MethodPost, pathGetPayload, getPayloadReq1)

@@ -20,9 +20,9 @@ func (_m *MockIArcadiaClient) EXPECT() *MockIArcadiaClient_Expecter {
 	return &MockIArcadiaClient_Expecter{mock: &_m.Mock}
 }
 
-// GetPayload provides a mock function with given fields: payloadReq
-func (_m *MockIArcadiaClient) GetPayload(payloadReq *arcadia.GetPayloadRequest) (*arcadia.GetPayloadResponse, error) {
-	ret := _m.Called(payloadReq)
+// GetPayload provides a mock function with given fields: payloadReq, sig
+func (_m *MockIArcadiaClient) GetPayload(payloadReq *arcadia.GetPayloadRequest, sig string) (*arcadia.GetPayloadResponse, error) {
+	ret := _m.Called(payloadReq, sig)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetPayload")
@@ -30,19 +30,19 @@ func (_m *MockIArcadiaClient) GetPayload(payloadReq *arcadia.GetPayloadRequest) 
 
 	var r0 *arcadia.GetPayloadResponse
 	var r1 error
-	if rf, ok := ret.Get(0).(func(*arcadia.GetPayloadRequest) (*arcadia.GetPayloadResponse, error)); ok {
-		return rf(payloadReq)
+	if rf, ok := ret.Get(0).(func(*arcadia.GetPayloadRequest, string) (*arcadia.GetPayloadResponse, error)); ok {
+		return rf(payloadReq, sig)
 	}
-	if rf, ok := ret.Get(0).(func(*arcadia.GetPayloadRequest) *arcadia.GetPayloadResponse); ok {
-		r0 = rf(payloadReq)
+	if rf, ok := ret.Get(0).(func(*arcadia.GetPayloadRequest, string) *arcadia.GetPayloadResponse); ok {
+		r0 = rf(payloadReq, sig)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*arcadia.GetPayloadResponse)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(*arcadia.GetPayloadRequest) error); ok {
-		r1 = rf(payloadReq)
+	if rf, ok := ret.Get(1).(func(*arcadia.GetPayloadRequest, string) error); ok {
+		r1 = rf(payloadReq, sig)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -57,13 +57,14 @@ type MockIArcadiaClient_GetPayload_Call struct {
 
 // GetPayload is a helper method to define mock.On call
 //   - payloadReq *arcadia.GetPayloadRequest
-func (_e *MockIArcadiaClient_Expecter) GetPayload(payloadReq interface{}) *MockIArcadiaClient_GetPayload_Call {
-	return &MockIArcadiaClient_GetPayload_Call{Call: _e.mock.On("GetPayload", payloadReq)}
+//   - sig string
+func (_e *MockIArcadiaClient_Expecter) GetPayload(payloadReq interface{}, sig interface{}) *MockIArcadiaClient_GetPayload_Call {
+	return &MockIArcadiaClient_GetPayload_Call{Call: _e.mock.On("GetPayload", payloadReq, sig)}
 }
 
-func (_c *MockIArcadiaClient_GetPayload_Call) Run(run func(payloadReq *arcadia.GetPayloadRequest)) *MockIArcadiaClient_GetPayload_Call {
+func (_c *MockIArcadiaClient_GetPayload_Call) Run(run func(payloadReq *arcadia.GetPayloadRequest, sig string)) *MockIArcadiaClient_GetPayload_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(*arcadia.GetPayloadRequest))
+		run(args[0].(*arcadia.GetPayloadRequest), args[1].(string))
 	})
 	return _c
 }
@@ -73,119 +74,7 @@ func (_c *MockIArcadiaClient_GetPayload_Call) Return(_a0 *arcadia.GetPayloadResp
 	return _c
 }
 
-func (_c *MockIArcadiaClient_GetPayload_Call) RunAndReturn(run func(*arcadia.GetPayloadRequest) (*arcadia.GetPayloadResponse, error)) *MockIArcadiaClient_GetPayload_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// OptoutRollup provides a mock function with given fields: rollup
-func (_m *MockIArcadiaClient) OptoutRollup(rollup *arcadia.RegisterRollup) (bool, error) {
-	ret := _m.Called(rollup)
-
-	if len(ret) == 0 {
-		panic("no return value specified for OptoutRollup")
-	}
-
-	var r0 bool
-	var r1 error
-	if rf, ok := ret.Get(0).(func(*arcadia.RegisterRollup) (bool, error)); ok {
-		return rf(rollup)
-	}
-	if rf, ok := ret.Get(0).(func(*arcadia.RegisterRollup) bool); ok {
-		r0 = rf(rollup)
-	} else {
-		r0 = ret.Get(0).(bool)
-	}
-
-	if rf, ok := ret.Get(1).(func(*arcadia.RegisterRollup) error); ok {
-		r1 = rf(rollup)
-	} else {
-		r1 = ret.Error(1)
-	}
-
-	return r0, r1
-}
-
-// MockIArcadiaClient_OptoutRollup_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OptoutRollup'
-type MockIArcadiaClient_OptoutRollup_Call struct {
-	*mock.Call
-}
-
-// OptoutRollup is a helper method to define mock.On call
-//   - rollup *arcadia.RegisterRollup
-func (_e *MockIArcadiaClient_Expecter) OptoutRollup(rollup interface{}) *MockIArcadiaClient_OptoutRollup_Call {
-	return &MockIArcadiaClient_OptoutRollup_Call{Call: _e.mock.On("OptoutRollup", rollup)}
-}
-
-func (_c *MockIArcadiaClient_OptoutRollup_Call) Run(run func(rollup *arcadia.RegisterRollup)) *MockIArcadiaClient_OptoutRollup_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(*arcadia.RegisterRollup))
-	})
-	return _c
-}
-
-func (_c *MockIArcadiaClient_OptoutRollup_Call) Return(_a0 bool, _a1 error) *MockIArcadiaClient_OptoutRollup_Call {
-	_c.Call.Return(_a0, _a1)
-	return _c
-}
-
-func (_c *MockIArcadiaClient_OptoutRollup_Call) RunAndReturn(run func(*arcadia.RegisterRollup) (bool, error)) *MockIArcadiaClient_OptoutRollup_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// RegisterRollup provides a mock function with given fields: rollup
-func (_m *MockIArcadiaClient) RegisterRollup(rollup *arcadia.RegisterRollup) (bool, error) {
-	ret := _m.Called(rollup)
-
-	if len(ret) == 0 {
-		panic("no return value specified for RegisterRollup")
-	}
-
-	var r0 bool
-	var r1 error
-	if rf, ok := ret.Get(0).(func(*arcadia.RegisterRollup) (bool, error)); ok {
-		return rf(rollup)
-	}
-	if rf, ok := ret.Get(0).(func(*arcadia.RegisterRollup) bool); ok {
-		r0 = rf(rollup)
-	} else {
-		r0 = ret.Get(0).(bool)
-	}
-
-	if rf, ok := ret.Get(1).(func(*arcadia.RegisterRollup) error); ok {
-		r1 = rf(rollup)
-	} else {
-		r1 = ret.Error(1)
-	}
-
-	return r0, r1
-}
-
-// MockIArcadiaClient_RegisterRollup_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RegisterRollup'
-type MockIArcadiaClient_RegisterRollup_Call struct {
-	*mock.Call
-}
-
-// RegisterRollup is a helper method to define mock.On call
-//   - rollup *arcadia.RegisterRollup
-func (_e *MockIArcadiaClient_Expecter) RegisterRollup(rollup interface{}) *MockIArcadiaClient_RegisterRollup_Call {
-	return &MockIArcadiaClient_RegisterRollup_Call{Call: _e.mock.On("RegisterRollup", rollup)}
-}
-
-func (_c *MockIArcadiaClient_RegisterRollup_Call) Run(run func(rollup *arcadia.RegisterRollup)) *MockIArcadiaClient_RegisterRollup_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(*arcadia.RegisterRollup))
-	})
-	return _c
-}
-
-func (_c *MockIArcadiaClient_RegisterRollup_Call) Return(_a0 bool, _a1 error) *MockIArcadiaClient_RegisterRollup_Call {
-	_c.Call.Return(_a0, _a1)
-	return _c
-}
-
-func (_c *MockIArcadiaClient_RegisterRollup_Call) RunAndReturn(run func(*arcadia.RegisterRollup) (bool, error)) *MockIArcadiaClient_RegisterRollup_Call {
+func (_c *MockIArcadiaClient_GetPayload_Call) RunAndReturn(run func(*arcadia.GetPayloadRequest, string) (*arcadia.GetPayloadResponse, error)) *MockIArcadiaClient_GetPayload_Call {
 	_c.Call.Return(run)
 	return _c
 }

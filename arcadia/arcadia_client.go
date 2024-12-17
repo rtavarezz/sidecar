@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/AnomalyFi/anchor/common"
 	"github.com/sirupsen/logrus"
 )
 
@@ -17,9 +18,7 @@ const (
 )
 
 type IArcadiaClient interface {
-	RegisterRollup(rollup *RegisterRollup) (bool, error)
-	OptoutRollup(rollup *RegisterRollup) (bool, error)
-	GetPayload(payloadReq *GetPayloadRequest) (*GetPayloadResponse, error)
+	GetPayload(payloadReq *GetPayloadRequest, sig string) (*GetPayloadResponse, error)
 }
 
 var _ IArcadiaClient = (*ArcadiaClient)(nil)
@@ -36,95 +35,7 @@ func NewArcadiaClient(logger *logrus.Entry, url string) (*ArcadiaClient, error) 
 	}, nil
 }
 
-func (ac *ArcadiaClient) RegisterRollup(rollup *RegisterRollup) (bool, error) {
-	endpoint, err := url.JoinPath(ac.URL, pathRegisterRollupRegister)
-	if err != nil {
-		return false, err
-	}
-
-	// Convert payload to JSON
-	jsonData, err := json.Marshal(rollup)
-	if err != nil {
-		ac.logger.WithError(err).Warn("unable to marshal rollup info")
-		return false, err
-	}
-
-	// Create a new HTTP POST request
-	req, err := http.NewRequest("POST", endpoint, bytes.NewBuffer(jsonData))
-	if err != nil {
-		ac.logger.WithError(err).Warn("unable to create http request")
-		return false, err
-	}
-
-	// Set headers
-	req.Header.Set("Content-Type", "application/json")
-
-	// Execute the request
-	client := &http.Client{}
-	resp, err := client.Do(req)
-	if err != nil {
-		ac.logger.WithError(err).Warn("unable to make http request")
-		return false, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		respPayload := make([]byte, 0)
-		_, err := resp.Body.Read(respPayload)
-		if err != nil {
-			return false, fmt.Errorf("unable to register rollup: %s", err.Error())
-		}
-		return false, fmt.Errorf("unable to register rollup: %s", string(respPayload))
-	}
-
-	return true, nil
-}
-
-func (ac *ArcadiaClient) OptoutRollup(rollup *RegisterRollup) (bool, error) {
-	endpoint, err := url.JoinPath(ac.URL, pathRegisterRollupExit)
-	if err != nil {
-		return false, err
-	}
-
-	// Convert payload to JSON
-	jsonData, err := json.Marshal(rollup)
-	if err != nil {
-		ac.logger.WithError(err).Warn("unable to marshal rollup info")
-		return false, err
-	}
-
-	// Create a new HTTP POST request
-	req, err := http.NewRequest("POST", endpoint, bytes.NewBuffer(jsonData))
-	if err != nil {
-		ac.logger.WithError(err).Warn("unable to create http request")
-		return false, err
-	}
-
-	// Set headers
-	req.Header.Set("Content-Type", "application/json")
-
-	// Execute the request
-	client := &http.Client{}
-	resp, err := client.Do(req)
-	if err != nil {
-		ac.logger.WithError(err).Warn("unable to make http request")
-		return false, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		respPayload := make([]byte, 0)
-		_, err := resp.Body.Read(respPayload)
-		if err != nil {
-			return false, fmt.Errorf("unable to register rollup: %s", err.Error())
-		}
-		return false, fmt.Errorf("unable to register rollup: %s", string(respPayload))
-	}
-
-	return true, nil
-}
-
-func (ac *ArcadiaClient) GetPayload(payloadReq *GetPayloadRequest) (*GetPayloadResponse, error) {
+func (ac *ArcadiaClient) GetPayload(payloadReq *GetPayloadRequest, sig string) (*GetPayloadResponse, error) {
 	endpoint, err := url.JoinPath(ac.URL, pathRegisterRollupExit)
 	if err != nil {
 		return nil, err
@@ -146,6 +57,7 @@ func (ac *ArcadiaClient) GetPayload(payloadReq *GetPayloadRequest) (*GetPayloadR
 
 	// Set headers
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(common.HEADER_ROLLUP_SIG, sig)
 
 	// Execute the request
 	client := &http.Client{}

@@ -1,7 +1,7 @@
 package server
 
 import (
-	"encoding/binary"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -84,9 +84,9 @@ type BoostService struct {
 	chainID       string
 	managerPubkey *bls.PublicKey
 
-	registrationInfo *arcadia.RegisterRollup
-	registrationL    sync.RWMutex
-	optOutEpoch      uint64
+	registrationEpoch uint64
+	optOutEpoch       uint64
+	registrationL     sync.RWMutex
 
 	seq ISeqClient
 }
@@ -200,45 +200,31 @@ func (m *BoostService) handleRollupRegister(w http.ResponseWriter, req *http.Req
 	}
 
 	// manager can submit a random request only for signature verification
-	registration := new(arcadia.RegisterRollup)
+	registration := new(common.RollupRegistration)
 	if err := json.Unmarshal(payload, registration); err != nil {
 		m.respondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	// set up registration struct
-	currentEpoch := m.seq.CurrentEpoch()
-	log = m.log.WithFields(logrus.Fields{
-		"currentEpoch": currentEpoch,
-	})
-
-	if registration.Epoch < currentEpoch+2 {
-		// regsiter for epoch at +2
-		registration.Epoch = currentEpoch + 2
-	}
-	seqPubkey := m.seq.Pubkey()
-	chainID := hexutil.MustDecodeBig(m.chainID)
-	namespace := binary.LittleEndian.AppendUint64(nil, chainID.Uint64())
-
-	registration.Namespace = namespace
-	registration.SequencerPubkey = seqPubkey
-
-	registered, err := m.arcadiaClient.RegisterRollup(registration)
+	txID, epoch, err := m.seq.RegisterRollup(context.TODO(), registration)
 	if err != nil {
-		m.respondError(w, http.StatusBadGateway, err.Error())
-		log.WithError(err).Warn("unable to register rollup on SEQ")
+		m.respondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-
 	m.registrationL.Lock()
-	m.registrationInfo = registration
+	m.optOutEpoch = 0
+	m.registrationEpoch = epoch
 	m.registrationL.Unlock()
 
-	log.WithField("registration", registration).Info("rollup registered")
+	log.WithFields(logrus.Fields{
+		"txID":         txID,
+		"epoch":        epoch,
+		"registration": registration,
+	}).Info("rollup registered")
 
 	m.respondOK(w, common.RollupRegistrationResponse{
-		Success: registered,
-		Epoch:   registration.Epoch,
+		TxID:  txID,
+		Epoch: epoch,
 	})
 }
 
@@ -267,31 +253,13 @@ func (m *BoostService) handleRollupOptOut(w http.ResponseWriter, req *http.Reque
 	}
 
 	// manager can submit a random request only for signature verification
-	registration := new(arcadia.RegisterRollup)
+	registration := new(common.RollupRegistration)
 	if err := json.Unmarshal(payload, registration); err != nil {
 		m.respondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	// set up registration struct
-	currentEpoch := m.seq.CurrentEpoch()
-	if registration.Epoch < currentEpoch+2 {
-		// opts out at epoch curEpoch + 2
-		registration.Epoch = currentEpoch + 2
-	}
-	seqPubkey := m.seq.Pubkey()
-	chainID := hexutil.MustDecodeBig(m.chainID)
-	namespace := binary.LittleEndian.AppendUint64(nil, chainID.Uint64())
-
-	registration.Namespace = namespace
-	registration.SequencerPubkey = seqPubkey
-
-	ua := UserAgent(req.Header.Get("User-Agent"))
-	log = log.WithFields(logrus.Fields{
-		"ua": ua,
-	})
-
-	exited, err := m.arcadiaClient.OptoutRollup(registration)
+	txID, epoch, err := m.seq.OptOutRollup(context.TODO(), registration)
 	if err != nil {
 		m.respondError(w, http.StatusBadGateway, err.Error())
 		log.WithError(err).Warn("unable to register rollup on SEQ")
@@ -299,13 +267,13 @@ func (m *BoostService) handleRollupOptOut(w http.ResponseWriter, req *http.Reque
 	}
 
 	m.registrationL.Lock()
-	m.registrationInfo = nil
-	m.optOutEpoch = currentEpoch + 2
+	m.registrationEpoch = 0
+	m.optOutEpoch = epoch
 	m.registrationL.Unlock()
 
 	m.respondOK(w, common.RollupOptOutResponse{
-		Success: exited,
-		Epoch:   currentEpoch + 2,
+		TxID:  txID,
+		Epoch: epoch,
 	})
 }
 
@@ -314,14 +282,15 @@ func (m *BoostService) handleGetPayload(w http.ResponseWriter, req *http.Request
 	log.Debug("getPayload request starts")
 
 	m.registrationL.RLock()
-	registered := m.registrationInfo != nil
+	registered := m.registrationEpoch != 0
+	optOutEpoch := m.optOutEpoch
+	regEpoch := m.registrationEpoch
 	m.registrationL.RUnlock()
 
 	currentEpoch := m.seq.CurrentEpoch()
-
 	// check timing
-	if !registered || currentEpoch < m.registrationInfo.Epoch || (m.optOutEpoch != 0 && currentEpoch > m.optOutEpoch) {
-		errMsg := fmt.Sprintf("rollup not registered(%t) or too early or exited, currentEpoch(%d), optOutEpoch(%d), registration(%+v)", registered, currentEpoch, m.optOutEpoch, m.registrationInfo)
+	if !registered || currentEpoch < regEpoch || (optOutEpoch != 0 && currentEpoch > optOutEpoch) {
+		errMsg := fmt.Sprintf("rollup not registered(%t) or too early or exited, currentEpoch(%d), optOutEpoch(%d), regsiteredAt(%d)", registered, currentEpoch, optOutEpoch, regEpoch)
 		m.log.Debug(errMsg)
 		m.respondError(w, http.StatusTooEarly, errMsg)
 		return
@@ -366,7 +335,7 @@ func (m *BoostService) handleGetPayload(w http.ResponseWriter, req *http.Request
 		return
 	}
 
-	getPayloadResp, err := m.arcadiaClient.GetPayload(getPayloadReq)
+	getPayloadResp, err := m.arcadiaClient.GetPayload(getPayloadReq, sig)
 	if err != nil {
 		m.respondError(w, http.StatusBadRequest, fmt.Sprintf("unable to get payload: %s", err.Error()))
 		return

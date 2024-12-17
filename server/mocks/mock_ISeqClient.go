@@ -184,7 +184,7 @@ func (_c *MockISeqClient_Pubkey_Call) RunAndReturn(run func() []byte) *MockISeqC
 }
 
 // RegisterRollup provides a mock function with given fields: ctx, registration
-func (_m *MockISeqClient) RegisterRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, error) {
+func (_m *MockISeqClient) RegisterRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error) {
 	ret := _m.Called(ctx, registration)
 
 	if len(ret) == 0 {
@@ -192,8 +192,9 @@ func (_m *MockISeqClient) RegisterRollup(ctx context.Context, registration *comm
 	}
 
 	var r0 ids.ID
-	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, *common.RollupRegistration) (ids.ID, error)); ok {
+	var r1 uint64
+	var r2 error
+	if rf, ok := ret.Get(0).(func(context.Context, *common.RollupRegistration) (ids.ID, uint64, error)); ok {
 		return rf(ctx, registration)
 	}
 	if rf, ok := ret.Get(0).(func(context.Context, *common.RollupRegistration) ids.ID); ok {
@@ -204,13 +205,19 @@ func (_m *MockISeqClient) RegisterRollup(ctx context.Context, registration *comm
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, *common.RollupRegistration) error); ok {
+	if rf, ok := ret.Get(1).(func(context.Context, *common.RollupRegistration) uint64); ok {
 		r1 = rf(ctx, registration)
 	} else {
-		r1 = ret.Error(1)
+		r1 = ret.Get(1).(uint64)
 	}
 
-	return r0, r1
+	if rf, ok := ret.Get(2).(func(context.Context, *common.RollupRegistration) error); ok {
+		r2 = rf(ctx, registration)
+	} else {
+		r2 = ret.Error(2)
+	}
+
+	return r0, r1, r2
 }
 
 // MockISeqClient_RegisterRollup_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RegisterRollup'
@@ -232,12 +239,12 @@ func (_c *MockISeqClient_RegisterRollup_Call) Run(run func(ctx context.Context, 
 	return _c
 }
 
-func (_c *MockISeqClient_RegisterRollup_Call) Return(_a0 ids.ID, _a1 error) *MockISeqClient_RegisterRollup_Call {
-	_c.Call.Return(_a0, _a1)
+func (_c *MockISeqClient_RegisterRollup_Call) Return(_a0 ids.ID, _a1 uint64, _a2 error) *MockISeqClient_RegisterRollup_Call {
+	_c.Call.Return(_a0, _a1, _a2)
 	return _c
 }
 
-func (_c *MockISeqClient_RegisterRollup_Call) RunAndReturn(run func(context.Context, *common.RollupRegistration) (ids.ID, error)) *MockISeqClient_RegisterRollup_Call {
+func (_c *MockISeqClient_RegisterRollup_Call) RunAndReturn(run func(context.Context, *common.RollupRegistration) (ids.ID, uint64, error)) *MockISeqClient_RegisterRollup_Call {
 	_c.Call.Return(run)
 	return _c
 }
