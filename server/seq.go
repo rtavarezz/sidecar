@@ -17,7 +17,7 @@ import (
 	srpc "github.com/AnomalyFi/nodekit-seq/rpc"
 	"github.com/AnomalyFi/sidecar/common"
 	"github.com/ava-labs/avalanchego/ids"
-	"github.com/ethereum/go-ethereum/log"
+	"github.com/sirupsen/logrus"
 )
 
 type ISeqClient interface {
@@ -30,6 +30,8 @@ type ISeqClient interface {
 var _ ISeqClient = (*SeqClient)(nil)
 
 type SeqClient struct {
+	logger *logrus.Entry
+
 	srpc  *srpc.JSONRPCClient
 	hrpc  *hrpc.JSONRPCClient
 	wsCli *hrpc.WebSocketClient
@@ -60,7 +62,7 @@ type SeqClient struct {
 	stop chan struct{}
 }
 
-func NewSeqClient(signer *bls.PrivateKey, uri string, networkID uint32, chainID ids.ID) (*SeqClient, error) {
+func NewSeqClient(log *logrus.Entry, signer *bls.PrivateKey, uri string, networkID uint32, chainID ids.ID) (*SeqClient, error) {
 	log.Info("initializing SEQ", "url", uri, "chainID", chainID, "sk", signer)
 	hcli := hrpc.NewJSONRPCClient(uri)
 	scli := srpc.NewJSONRPCClient(uri, networkID, chainID)
@@ -95,6 +97,8 @@ func NewSeqClient(signer *bls.PrivateKey, uri string, networkID uint32, chainID 
 	signerPubkey := bls.PublicFromPrivateKey(signer)
 
 	client := SeqClient{
+		logger: log,
+
 		srpc:   scli,
 		hrpc:   hcli,
 		wsCli:  wsCli,
@@ -121,7 +125,7 @@ func NewSeqClient(signer *bls.PrivateKey, uri string, networkID uint32, chainID 
 				log.Info("stopping as receiving stop signal")
 				return
 			default:
-				bctx, cancel := context.WithTimeout(ctx, SeqBlockTime)
+				bctx, cancel := context.WithTimeout(ctx, 3*SeqBlockTime)
 				blk, _, _, _, err := wsCli.ListenBlock(bctx, parser)
 				cancel()
 				if err != nil {
@@ -235,6 +239,7 @@ func (s *SeqClient) RegisterRollup(ctx context.Context, registration *common.Rol
 			FeeRecipient:        registration.FeeReceipient,
 			Namespace:           registration.Namespace,
 			AuthoritySEQAddress: rsender,
+			SequencerPublicKey:  s.Pubkey(),
 		},
 		StartEpoch: entranceEpoch,
 		Namespace:  registration.Namespace,
@@ -259,6 +264,8 @@ func (s *SeqClient) RegisterRollup(ctx context.Context, registration *common.Rol
 		ChainID:   s.ChainID,
 		MaxFee:    maxFee,
 	}
+
+	s.logger.WithField("base", base).Debug("tx base")
 
 	tx := chain.NewTx(base, []chain.Action{&act})
 	tx, err = tx.Sign(authFactory, actionRegistry, authRegistry)

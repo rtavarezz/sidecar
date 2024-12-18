@@ -149,8 +149,8 @@ func (s *SidecarService) handleRoot(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *SidecarService) handleRollupRegister(w http.ResponseWriter, req *http.Request) {
-	log := s.log.WithField("method", "registerValidator")
-	log.Debug("registerValidator")
+	log := s.log.WithField("method", "handleRollupRegister")
+	log.Debug("register rollup")
 
 	sig := req.Header.Get(ManagerSigHeader)
 	payload, err := io.ReadAll(req.Body)
@@ -167,7 +167,7 @@ func (s *SidecarService) handleRollupRegister(w http.ResponseWriter, req *http.R
 	pkBytes := s.managerPubkey.Bytes()
 	verified, err := bls.VerifySignatureBytes(payload, sigBytes, pkBytes[:])
 	if err != nil || !verified {
-		s.respondError(w, http.StatusBadRequest, fmt.Sprintf("either not verified: %t or err: %s", verified, err.Error()))
+		s.respondError(w, http.StatusBadRequest, fmt.Sprintf("either not verified: %t or err: %s", verified, err))
 		return
 	}
 
@@ -177,6 +177,8 @@ func (s *SidecarService) handleRollupRegister(w http.ResponseWriter, req *http.R
 		s.respondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+
+	log.WithField("registration", registration).Debug("registration info")
 
 	txID, epoch, err := s.seq.RegisterRollup(context.TODO(), registration)
 	if err != nil {
@@ -202,8 +204,8 @@ func (s *SidecarService) handleRollupRegister(w http.ResponseWriter, req *http.R
 
 // handleGetHeader requests bids from the relays
 func (s *SidecarService) handleRollupOptOut(w http.ResponseWriter, req *http.Request) {
-	log := s.log.WithField("method", "registerValidator")
-	log.Debug("registerValidator")
+	log := s.log.WithField("method", "handleRollupOptOut")
+	log.Debug("opt out rollup")
 
 	sig := req.Header.Get(ManagerSigHeader)
 	payload, err := io.ReadAll(req.Body)
