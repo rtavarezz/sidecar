@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -157,7 +158,6 @@ func NewSeqClient(log *logrus.Entry, signer *bls.PrivateKey, uri string, network
 				} else {
 					client.proposer = nextProposer
 				}
-				log.Info("setting proposer", "proposer", nextProposer.NodeID.String())
 				client.proposerL.Unlock()
 			}
 		}
@@ -228,7 +228,7 @@ func (s *SeqClient) RegisterRollup(ctx context.Context, registration *common.Rol
 	}
 
 	s.epochNumberL.RLock()
-	entranceEpoch := s.epochNumber + 2
+	entranceEpoch := s.epochNumber + EpochAmortization
 	s.epochNumberL.RUnlock()
 
 	pubkey := s.pubkey
@@ -240,10 +240,11 @@ func (s *SeqClient) RegisterRollup(ctx context.Context, registration *common.Rol
 			Namespace:           registration.Namespace,
 			AuthoritySEQAddress: rsender,
 			SequencerPublicKey:  s.Pubkey(),
+			StartEpoch:          entranceEpoch,
+			ExitEpoch:           0,
 		},
-		StartEpoch: entranceEpoch,
-		Namespace:  registration.Namespace,
-		OpCode:     actions.CreateRollup,
+		Namespace: registration.Namespace,
+		OpCode:    actions.CreateRollup,
 	}
 
 	now := time.Now().UnixMilli()
@@ -265,45 +266,38 @@ func (s *SeqClient) RegisterRollup(ctx context.Context, registration *common.Rol
 		MaxFee:    maxFee,
 	}
 
-	s.logger.WithField("base", base).Debug("tx base")
-
 	tx := chain.NewTx(base, []chain.Action{&act})
 	tx, err = tx.Sign(authFactory, actionRegistry, authRegistry)
 	if err != nil {
+		s.logger.WithError(err).Debug("unable to sign tx")
 		return ids.Empty, 0, err
 	}
 
-	txRaw, err := chain.MarshalTxs([]*chain.Transaction{tx})
+	txID, result, err := s.submitAndWaitTx(ctx, tx)
 	if err != nil {
-		return ids.Empty, 0, err
-	}
-	txID, err := s.hrpc.SubmitTx(ctx, txRaw)
-	if err != nil {
+		s.logger.WithError(err).Debug("unable to submit & wait tx")
 		return ids.Empty, 0, err
 	}
 
-	success, _, err := s.srpc.WaitForTransaction(ctx, txID)
-	if err != nil {
-		return ids.Empty, 0, err
-	}
-
-	if !success {
-		return ids.Empty, 0, ErrRegistrationTxNotIncluded
+	if !result.Success || len(result.Error) != 0 {
+		err := fmt.Errorf("tx failed: %s", string(result.Error))
+		return txID, 0, err
 	}
 
 	return txID, entranceEpoch, err
 }
 
 func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error) {
-	s.epochNumberL.RLock()
-	entranceEpochNumber := s.epochNumber + 2
-	s.epochNumberL.RUnlock()
 	parser := s.parser
 
 	unitPrices, err := s.hrpc.UnitPrices(ctx, true)
 	if err != nil {
 		return ids.Empty, 0, err
 	}
+
+	s.epochNumberL.RLock()
+	entranceEpoch := s.epochNumber + EpochAmortization
+	s.epochNumberL.RUnlock()
 
 	pubkey := s.pubkey
 	rsender := auth.NewBLSAddress(pubkey)
@@ -313,11 +307,11 @@ func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.Rollu
 			FeeRecipient:        registration.FeeReceipient,
 			Namespace:           registration.Namespace,
 			AuthoritySEQAddress: rsender,
+			SequencerPublicKey:  s.Pubkey(),
+			ExitEpoch:           entranceEpoch,
 		},
-		// if this epoch number is accepted, then the rollup will after next epoch
-		StartEpoch: entranceEpochNumber,
-		Namespace:  registration.Namespace,
-		OpCode:     actions.DeleteRollup,
+		Namespace: registration.Namespace,
+		OpCode:    actions.ExitRollup,
 	}
 
 	now := time.Now().UnixMilli()
@@ -342,29 +336,22 @@ func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.Rollu
 	tx := chain.NewTx(base, []chain.Action{&act})
 	tx, err = tx.Sign(authFactory, actionRegistry, authRegistry)
 	if err != nil {
+		s.logger.WithError(err).Debug("unable to sign tx")
 		return ids.Empty, 0, err
 	}
 
-	txRaw, err := chain.MarshalTxs([]*chain.Transaction{tx})
+	txID, result, err := s.submitAndWaitTx(ctx, tx)
 	if err != nil {
+		s.logger.WithError(err).Debug("unable to submit & wait tx")
 		return ids.Empty, 0, err
 	}
 
-	txID, err := s.hrpc.SubmitTx(ctx, txRaw)
-	if err != nil {
-		return ids.Empty, 0, err
+	if !result.Success || len(result.Error) != 0 {
+		err := fmt.Errorf("tx failed: %s", string(result.Error))
+		return txID, 0, err
 	}
 
-	success, _, err := s.srpc.WaitForTransaction(ctx, txID)
-	if err != nil {
-		return ids.Empty, 0, err
-	}
-
-	if !success {
-		return ids.Empty, 0, ErrOptoutTxNotIncluded
-	}
-
-	return txID, entranceEpochNumber, nil
+	return txID, entranceEpoch, err
 }
 
 func (s *SeqClient) Epoch() uint64 {
@@ -377,4 +364,37 @@ func (s *SeqClient) Epoch() uint64 {
 func (s *SeqClient) Pubkey() []byte {
 	pubkeyBytes := s.pubkey.Compress()
 	return pubkeyBytes
+}
+
+func (s *SeqClient) submitAndWaitTx(ctx context.Context, tx *chain.Transaction) (ids.ID, *chain.Result, error) {
+	if err := s.wsCli.RegisterTx(tx); err != nil {
+		s.logger.WithError(err).Debug("unable to send tx")
+		return ids.Empty, nil, err
+	}
+	s.logger.WithField("txID", tx.ID().String()).Info("registration submitted")
+
+	var res *chain.Result
+listenTx:
+	for {
+		select {
+		case <-ctx.Done():
+			err := fmt.Errorf("timeout on waiting tx: %w", ctx.Err())
+			s.logger.WithError(err).Debug("time out waiting on tx")
+			return ids.Empty, nil, err
+		default:
+			txID, dErr, result, err := s.wsCli.ListenTx(ctx)
+			if dErr != nil {
+				return ids.Empty, nil, dErr
+			}
+			if err != nil {
+				return ids.Empty, nil, err
+			}
+			if txID == tx.ID() {
+				res = result
+				break listenTx
+			}
+		}
+	}
+
+	return tx.ID(), res, nil
 }

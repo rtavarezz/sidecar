@@ -180,7 +180,10 @@ func (s *SidecarService) handleRollupRegister(w http.ResponseWriter, req *http.R
 
 	log.WithField("registration", registration).Debug("registration info")
 
-	txID, epoch, err := s.seq.RegisterRollup(context.TODO(), registration)
+	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	txID, epoch, err := s.seq.RegisterRollup(ctx, registration)
 	if err != nil {
 		s.respondError(w, http.StatusBadRequest, err.Error())
 		return
