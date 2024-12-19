@@ -43,9 +43,6 @@ type SeqClient struct {
 	blockHead  *chain.StatefulBlock
 	blockHeadL sync.Mutex
 
-	proposer  *hrpc.Validator
-	proposerL sync.Mutex
-
 	epochNumber  uint64
 	epochNumberL sync.RWMutex
 
@@ -148,17 +145,6 @@ func NewSeqClient(log *logrus.Entry, signer *bls.PrivateKey, uri string, network
 					}
 					client.epochL.Unlock()
 				}
-
-				// query next proposer on receiving a new block, this save us time while we do computing during round trip
-				nextProposer, err := client.nextProposer(ctx, blk.Hght+1)
-				client.proposerL.Lock()
-				if err != nil {
-					client.proposer = nil // set next proposer to nil to notify the ToB block built on top of this is invalid
-					log.Error("unable to fetch next proposer", "err", err)
-				} else {
-					client.proposer = nextProposer
-				}
-				client.proposerL.Unlock()
 			}
 		}
 	}()
@@ -206,17 +192,6 @@ func (s *SeqClient) NamespaceExists() bool {
 
 func (s *SeqClient) SetNamespace(namespace []byte) {
 	s.Namespace = namespace
-}
-
-func (s *SeqClient) NextProposer(ctx context.Context) *hrpc.Validator {
-	s.proposerL.Lock()
-	defer s.proposerL.Unlock()
-
-	return s.proposer
-}
-
-func (s *SeqClient) nextProposer(ctx context.Context, height uint64) (*hrpc.Validator, error) {
-	return s.hrpc.NextProposer(ctx, height)
 }
 
 func (s *SeqClient) RegisterRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error) {
