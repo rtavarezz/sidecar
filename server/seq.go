@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"sync"
 	"time"
@@ -18,12 +19,14 @@ import (
 	srpc "github.com/AnomalyFi/nodekit-seq/rpc"
 	"github.com/AnomalyFi/sidecar/common"
 	"github.com/ava-labs/avalanchego/ids"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/sirupsen/logrus"
 )
 
 type ISeqClient interface {
 	RegisterRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error)
 	OptOutRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error)
+	RollupRegistrationInfo(ctx context.Context) (*hactions.RollupInfo, error)
 	CurrentEpoch() uint64
 	Pubkey() []byte
 }
@@ -41,26 +44,22 @@ type SeqClient struct {
 	pubkey *bls.PublicKey
 
 	blockHead  *chain.StatefulBlock
-	blockHeadL sync.Mutex
+	blockHeadL sync.RWMutex
 
-	epochNumber  uint64
-	epochNumberL sync.RWMutex
-
-	epochL sync.Mutex
+	epochNumber uint64
 
 	// ETH Chain related
 	Namespace []byte // ChainID bytes
 
 	// SEQ related
-	parser        chain.Parser
-	ChainID       ids.ID
-	NetworkID     uint32
-	BuilderPubKey []byte
+	parser    chain.Parser
+	ChainID   ids.ID
+	NetworkID uint32
 
 	stop chan struct{}
 }
 
-func NewSeqClient(log *logrus.Entry, signer *bls.PrivateKey, uri string, networkID uint32, chainID ids.ID) (*SeqClient, error) {
+func NewSeqClient(log *logrus.Entry, l2ChainID string, signer *bls.PrivateKey, uri string, networkID uint32, chainID ids.ID) (*SeqClient, error) {
 	log.Info("initializing SEQ", "url", uri, "chainID", chainID, "sk", signer)
 	hcli := hrpc.NewJSONRPCClient(uri)
 	scli := srpc.NewJSONRPCClient(uri, networkID, chainID)
@@ -78,21 +77,19 @@ func NewSeqClient(log *logrus.Entry, signer *bls.PrivateKey, uri string, network
 	}
 
 	stopSig := make(chan struct{})
-	ctx := context.Background()
-	ctx, cancel := context.WithDeadline(ctx, time.Now().Add(3*time.Second))
-	defer cancel()
 
 	epochNumber, err := hcli.GetCurrentEpoch()
 	if err != nil {
 		return nil, err
 	}
 
-	builderPubKey, err := scli.GetBuilder(ctx, epochNumber)
+	signerPubkey := bls.PublicFromPrivateKey(signer)
+
+	l2ChainIDBig, err := hexutil.DecodeBig(l2ChainID)
 	if err != nil {
 		return nil, err
 	}
-
-	signerPubkey := bls.PublicFromPrivateKey(signer)
+	namespace := binary.LittleEndian.AppendUint64(nil, l2ChainIDBig.Uint64())
 
 	client := SeqClient{
 		logger: log,
@@ -102,14 +99,13 @@ func NewSeqClient(log *logrus.Entry, signer *bls.PrivateKey, uri string, network
 		wsCli:  wsCli,
 		signer: signer,
 		pubkey: signerPubkey,
-		// TODO: Add namespace?
-		Namespace: nil,
 
-		parser:        parser,
-		ChainID:       chainID,
-		NetworkID:     networkID,
-		BuilderPubKey: *builderPubKey,
-		epochNumber:   epochNumber,
+		Namespace: namespace,
+
+		parser:      parser,
+		ChainID:     chainID,
+		NetworkID:   networkID,
+		epochNumber: epochNumber,
 
 		stop: stopSig,
 	}
@@ -133,18 +129,8 @@ func NewSeqClient(log *logrus.Entry, signer *bls.PrivateKey, uri string, network
 
 				client.blockHeadL.Lock()
 				client.blockHead = blk
+				client.epochNumber = blk.Hght / 6
 				client.blockHeadL.Unlock()
-				// TODO: Add SEQ ws method to listen to auction transaction and track epoch changes?
-				if blk.Hght%6 == 0 {
-					client.epochL.Lock()
-					client.epochNumber++
-					builderPubKey, err := client.srpc.GetBuilder(ctx, client.epochNumber)
-					client.BuilderPubKey = *builderPubKey
-					if err != nil {
-						log.Error("unable to get builder", "err", err)
-					}
-					client.epochL.Unlock()
-				}
 			}
 		}
 	}()
@@ -152,32 +138,16 @@ func NewSeqClient(log *logrus.Entry, signer *bls.PrivateKey, uri string, network
 	return &client, nil
 }
 
-func (s *SeqClient) GetBuilder() []byte {
-	s.epochL.Lock()
-	defer s.epochL.Unlock()
-
-	return s.BuilderPubKey
-}
-
 func (s *SeqClient) CurrentEpoch() uint64 {
-	s.epochL.Lock()
-	defer s.epochL.Unlock()
+	s.blockHeadL.Lock()
+	defer s.blockHeadL.Unlock()
 
 	return s.epochNumber
 }
 
-// TODO: update this to query SEQ API instead
-// func (s *SeqClient) IsEpochExited(epoch uint64) int {
-// 	s.epochL.Lock()
-// 	defer s.epochL.Unlock()
-
-// 	count, ok := s.epochMap.Get(epoch)
-// 	if ok {
-// 		return count
-// 	}
-
-// 	return 0
-// }
+func (s *SeqClient) RollupRegistrationInfo(ctx context.Context) (*hactions.RollupInfo, error) {
+	return s.srpc.GetRollupInfo(ctx, s.Namespace)
+}
 
 func (s *SeqClient) SeqHead() *chain.StatefulBlock {
 	s.blockHeadL.Lock()
@@ -202,9 +172,9 @@ func (s *SeqClient) RegisterRollup(ctx context.Context, registration *common.Rol
 		return ids.Empty, 0, err
 	}
 
-	s.epochNumberL.RLock()
+	s.blockHeadL.RLock()
 	entranceEpoch := s.epochNumber + EpochAmortization
-	s.epochNumberL.RUnlock()
+	s.blockHeadL.RUnlock()
 
 	pubkey := s.pubkey
 	rsender := auth.NewBLSAddress(pubkey)
@@ -259,7 +229,7 @@ func (s *SeqClient) RegisterRollup(ctx context.Context, registration *common.Rol
 		return txID, 0, err
 	}
 
-	return txID, entranceEpoch, err
+	return txID, entranceEpoch, nil
 }
 
 func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error) {
@@ -270,9 +240,9 @@ func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.Rollu
 		return ids.Empty, 0, err
 	}
 
-	s.epochNumberL.RLock()
+	s.blockHeadL.RLock()
 	entranceEpoch := s.epochNumber + EpochAmortization
-	s.epochNumberL.RUnlock()
+	s.blockHeadL.RUnlock()
 
 	pubkey := s.pubkey
 	rsender := auth.NewBLSAddress(pubkey)
@@ -330,8 +300,8 @@ func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.Rollu
 }
 
 func (s *SeqClient) Epoch() uint64 {
-	s.epochNumberL.RLock()
-	defer s.epochNumberL.RUnlock()
+	s.blockHeadL.RLock()
+	defer s.blockHeadL.RUnlock()
 
 	return s.epochNumber
 }

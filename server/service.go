@@ -76,11 +76,34 @@ func NewSidecarService(opts SidecarServiceOpts) (*SidecarService, error) {
 		return nil, err
 	}
 
+	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	registration, err := opts.SeqClient.RollupRegistrationInfo(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	startEpoch := uint64(0)
+	optoutEpoch := uint64(0)
+	if registration != nil {
+		opts.Log.WithFields(logrus.Fields{
+			"startEpoch":  registration.StartEpoch,
+			"optoutEpoch": registration.ExitEpoch,
+		}).Info("rollup registration info on chain")
+
+		startEpoch = registration.StartEpoch
+		optoutEpoch = registration.ExitEpoch
+	}
+
 	return &SidecarService{
 		log:           opts.Log,
 		listenAddr:    opts.ListenAddr,
 		chainID:       opts.ChainID,
 		managerPubkey: opts.ManagerPubkey,
+
+		registrationEpoch: startEpoch,
+		optOutEpoch:       optoutEpoch,
 
 		seq:           opts.SeqClient,
 		arcadiaClient: arcadiaClient,
@@ -108,11 +131,11 @@ func (s *SidecarService) respondOK(w http.ResponseWriter, response any) {
 
 func (s *SidecarService) getRouter() http.Handler {
 	r := mux.NewRouter()
-	r.HandleFunc("/", s.handleRoot)
 
 	r.HandleFunc(pathRegisterRollup, s.handleRollupRegister).Methods(http.MethodPost)
 	r.HandleFunc(pathOptOutRollup, s.handleRollupOptOut).Methods(http.MethodPost)
 	r.HandleFunc(pathGetPayload, s.handleGetPayload).Methods(http.MethodPost)
+	r.HandleFunc(pathRollupStatus, s.handleGetRollupRegistered).Methods(http.MethodPost)
 
 	r.Use(mux.CORSMethodMiddleware(r))
 	loggedRouter := httplogger.LoggingMiddlewareLogrus(s.log, r)
@@ -142,10 +165,6 @@ func (s *SidecarService) StartHTTPServer() error {
 		return nil
 	}
 	return err
-}
-
-func (s *SidecarService) handleRoot(w http.ResponseWriter, _ *http.Request) {
-	s.respondOK(w, nilResponse)
 }
 
 func (s *SidecarService) handleRollupRegister(w http.ResponseWriter, req *http.Request) {
@@ -185,6 +204,7 @@ func (s *SidecarService) handleRollupRegister(w http.ResponseWriter, req *http.R
 	defer cancel()
 	txID, epoch, err := s.seq.RegisterRollup(ctx, registration)
 	if err != nil {
+		s.log.WithError(err).Warn("unable to register rollup")
 		s.respondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -323,4 +343,18 @@ func (s *SidecarService) handleGetPayload(w http.ResponseWriter, req *http.Reque
 	}
 
 	s.respondOK(w, getPayloadResp)
+}
+
+func (s *SidecarService) handleGetRollupRegistered(w http.ResponseWriter, req *http.Request) {
+	s.registrationL.RLock()
+	defer s.registrationL.RUnlock()
+
+	currentEpoch := s.seq.CurrentEpoch()
+
+	if s.registrationEpoch == 0 || s.optOutEpoch > s.registrationEpoch || s.registrationEpoch > currentEpoch {
+		s.respondError(w, http.StatusTooEarly, fmt.Sprintf("currentEpoch: %d, registrationEpoch: %d, optOutEpoch: %d", currentEpoch, s.registrationEpoch, s.optOutEpoch))
+		return
+	}
+
+	s.respondOK(w, "rollup registered")
 }

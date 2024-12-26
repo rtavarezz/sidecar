@@ -5,4 +5,5 @@ const (
 	pathRegisterRollup = "/rollup/register"
 	pathOptOutRollup   = "/rollup/optout"
 	pathGetPayload     = "/rollup/getpayload"
+	pathRollupStatus   = "/rollup/status"
 )

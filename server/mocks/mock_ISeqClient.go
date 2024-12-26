@@ -3,9 +3,10 @@
 package mocks
 
 import (
-	context "context"
-
+	actions "github.com/AnomalyFi/hypersdk/actions"
 	common "github.com/AnomalyFi/sidecar/common"
+
+	context "context"
 
 	ids "github.com/ava-labs/avalanchego/ids"
 
@@ -245,6 +246,64 @@ func (_c *MockISeqClient_RegisterRollup_Call) Return(_a0 ids.ID, _a1 uint64, _a2
 }
 
 func (_c *MockISeqClient_RegisterRollup_Call) RunAndReturn(run func(context.Context, *common.RollupRegistration) (ids.ID, uint64, error)) *MockISeqClient_RegisterRollup_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RollupRegistrationInfo provides a mock function with given fields: ctx
+func (_m *MockISeqClient) RollupRegistrationInfo(ctx context.Context) (*actions.RollupInfo, error) {
+	ret := _m.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RollupRegistrationInfo")
+	}
+
+	var r0 *actions.RollupInfo
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context) (*actions.RollupInfo, error)); ok {
+		return rf(ctx)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context) *actions.RollupInfo); ok {
+		r0 = rf(ctx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*actions.RollupInfo)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = rf(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockISeqClient_RollupRegistrationInfo_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RollupRegistrationInfo'
+type MockISeqClient_RollupRegistrationInfo_Call struct {
+	*mock.Call
+}
+
+// RollupRegistrationInfo is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockISeqClient_Expecter) RollupRegistrationInfo(ctx interface{}) *MockISeqClient_RollupRegistrationInfo_Call {
+	return &MockISeqClient_RollupRegistrationInfo_Call{Call: _e.mock.On("RollupRegistrationInfo", ctx)}
+}
+
+func (_c *MockISeqClient_RollupRegistrationInfo_Call) Run(run func(ctx context.Context)) *MockISeqClient_RollupRegistrationInfo_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context))
+	})
+	return _c
+}
+
+func (_c *MockISeqClient_RollupRegistrationInfo_Call) Return(_a0 *actions.RollupInfo, _a1 error) *MockISeqClient_RollupRegistrationInfo_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockISeqClient_RollupRegistrationInfo_Call) RunAndReturn(run func(context.Context) (*actions.RollupInfo, error)) *MockISeqClient_RollupRegistrationInfo_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -92,7 +92,7 @@ func Main() {
 		log.WithError(err).Fatal("unable to parse SEQ chainID")
 	}
 
-	seqCli, err := server.NewSeqClient(log, managerASK, *seqURI, uint32(*seqNetworkID), seqChainID)
+	seqCli, err := server.NewSeqClient(log, *chainID, managerASK, *seqURI, uint32(*seqNetworkID), seqChainID)
 	if err != nil {
 		log.WithError(err).Fatal("unable to instantiate SEQ client")
 	}

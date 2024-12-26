@@ -29,17 +29,24 @@ type ArcadiaClient struct {
 }
 
 func NewArcadiaClient(logger *logrus.Entry, url string) (*ArcadiaClient, error) {
+	apiURL := url + "/api"
+
 	return &ArcadiaClient{
-		URL:    url,
+		URL:    apiURL,
 		logger: logger,
 	}, nil
 }
 
 func (ac *ArcadiaClient) GetPayload(payloadReq *GetPayloadRequest, sig string) (*GetPayloadResponse, error) {
-	endpoint, err := url.JoinPath(ac.URL, pathRegisterRollupExit)
+	endpoint, err := url.JoinPath(ac.URL, pathGetPayload)
 	if err != nil {
 		return nil, err
 	}
+
+	ac.logger.WithFields(logrus.Fields{
+		"endpoint": endpoint,
+		"req":      payloadReq,
+	}).Debug("calling GetPayload of Arcadia")
 
 	// Convert payload to JSON
 	jsonData, err := json.Marshal(payloadReq)
@@ -74,7 +81,7 @@ func (ac *ArcadiaClient) GetPayload(payloadReq *GetPayloadRequest, sig string) (
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unable to register rollup: %s", string(respPayload))
+		return nil, fmt.Errorf("unable to get payload: %s", string(respPayload))
 	}
 
 	payloadResp := new(GetPayloadResponse)
