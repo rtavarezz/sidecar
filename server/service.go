@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -80,7 +81,7 @@ func NewSidecarService(opts SidecarServiceOpts) (*SidecarService, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	registration, err := opts.SeqClient.RollupRegistrationInfo(ctx)
-	if err != nil {
+	if err != nil && !strings.Contains(err.Error(), "not such rollup") {
 		return nil, err
 	}
 

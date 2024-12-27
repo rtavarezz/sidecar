@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 
@@ -75,17 +76,19 @@ func (ac *ArcadiaClient) GetPayload(payloadReq *GetPayloadRequest, sig string) (
 	}
 	defer resp.Body.Close()
 
-	respPayload := make([]byte, 0)
-	if _, err := resp.Body.Read(respPayload); err != nil {
+	respPayload, err := io.ReadAll(resp.Body)
+	if err != nil {
 		ac.logger.WithError(err).Warn("unable to read payload from response body")
 		return nil, err
 	}
+
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("unable to get payload: %s", string(respPayload))
 	}
 
 	payloadResp := new(GetPayloadResponse)
 	if err := json.Unmarshal(respPayload, payloadResp); err != nil {
+		ac.logger.WithField("payloadResp", string(respPayload)).Debug("response payload")
 		return nil, fmt.Errorf("unable to unmarshal payload response: %s", err.Error())
 	}
 
