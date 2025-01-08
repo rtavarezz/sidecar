@@ -201,7 +201,7 @@ func (s *SidecarService) handleRollupRegister(w http.ResponseWriter, req *http.R
 	log.WithField("registration", registration).Debug("registration info")
 
 	ctx := context.Background()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	txID, epoch, err := s.seq.RegisterRollup(ctx, registration)
 	if err != nil {
@@ -353,6 +353,7 @@ func (s *SidecarService) handleGetRollupRegistered(w http.ResponseWriter, req *h
 	currentEpoch := s.seq.CurrentEpoch()
 
 	if s.registrationEpoch == 0 || s.optOutEpoch > s.registrationEpoch || s.registrationEpoch > currentEpoch {
+		s.log.Debugf("currentEpoch: %d, registrationEpoch: %d, optOutEpoch: %d", currentEpoch, s.registrationEpoch, s.optOutEpoch)
 		s.respondError(w, http.StatusTooEarly, fmt.Sprintf("currentEpoch: %d, registrationEpoch: %d, optOutEpoch: %d", currentEpoch, s.registrationEpoch, s.optOutEpoch))
 		return
 	}
