@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/core/types"
 
 	"github.com/AnomalyFi/sidecar/arcadia"
 	"github.com/AnomalyFi/sidecar/common"
@@ -308,7 +309,7 @@ func (s *SidecarService) handleGetPayload(w http.ResponseWriter, req *http.Reque
 	}
 
 	log = s.log.WithFields(logrus.Fields{
-		"payload": payload,
+		"payload": string(payload),
 		"sig":     sig,
 	})
 	log.Debug("payload req received")
@@ -342,6 +343,19 @@ func (s *SidecarService) handleGetPayload(w http.ResponseWriter, req *http.Reque
 		s.respondError(w, http.StatusBadRequest, ErrUnableToGetPayload.Error())
 		return
 	}
+
+	txs := make([]string, 0, len(getPayloadResp.Transactions))
+	for _, otx := range getPayloadResp.Transactions {
+		tx := new(types.Transaction)
+		err := tx.UnmarshalBinary(otx)
+		if err != nil {
+			s.log.WithError(err).Warn("unable to unmarshal tx")
+			s.respondError(w, http.StatusBadRequest, ErrUnableToGetPayload.Error())
+			return
+		}
+		txs = append(txs, tx.Hash().Hex())
+	}
+	log.WithField("txs", txs).Debug("delivering txs to chain")
 
 	s.respondOK(w, getPayloadResp)
 }
