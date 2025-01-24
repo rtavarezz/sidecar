@@ -9,6 +9,7 @@ import (
 	"net/url"
 
 	"github.com/AnomalyFi/sidecar/common"
+	"github.com/AnomalyFi/sidecar/utils"
 	"github.com/sirupsen/logrus"
 )
 
@@ -90,6 +91,16 @@ func (ac *ArcadiaClient) GetPayload(payloadReq *GetPayloadRequest, sig string) (
 	if err := json.Unmarshal(respPayload, payloadResp); err != nil {
 		ac.logger.WithField("payloadResp", string(respPayload)).Debug("response payload")
 		return nil, fmt.Errorf("unable to unmarshal payload response: %s", err.Error())
+	}
+
+	for _, otx := range payloadResp.Transactions {
+		valid, tx, err := utils.ValidateRawTx(otx)
+		if err != nil {
+			return nil, err
+		}
+		if !valid {
+			return nil, fmt.Errorf("transcation not valid, txHash: %s", tx.Hash().Hex())
+		}
 	}
 
 	return payloadResp, nil
