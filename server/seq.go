@@ -319,6 +319,12 @@ func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, hei
 		} else {
 			prevToBNonce = certPrev.ToBNonce + 1
 		}
+	} else {
+		epochLowestToBNonce, err := s.srpc.GetEpochLowestToBNonce(ctx, cert.Epoch)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", common.ErrCannotFetchEpochLowestToBNonce, err)
+		}
+		prevToBNonce = epochLowestToBNonce
 	}
 
 	tobCerts := make([]*seqtypes.DACertInfo, 0, cert.ToBNonce-prevToBNonce+1)
