@@ -303,48 +303,89 @@ func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.Rollu
 }
 
 func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, height uint64) (*common.RollupBlockCertInfo, error) {
+	log := s.logger.WithFields(logrus.Fields{
+		"method": "GetRollupBlockCerts",
+	})
+
+	highestSettledToBNonce, err := s.srpc.GetHighestSettledToBNonce(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	startToBNonce := func(pCert *seqtypes.DACertInfo, cCert *seqtypes.DACertInfo) (uint64, error) {
+		if pCert == nil {
+			return s.srpc.GetEpochLowestToBNonce(ctx, cCert.Epoch)
+		} else {
+			return pCert.ToBNonce + 1, nil
+		}
+	}
+
+	collectToBCertsInRange := func(startToBNonce, endToBNonce uint64) ([]*seqtypes.DACertInfo, error) {
+		tobCerts := make([]*seqtypes.DACertInfo, 0, endToBNonce-startToBNonce+1)
+		for nonce := startToBNonce; nonce <= endToBNonce; nonce++ {
+			tobCert, err := s.srpc.GetCertByChainInfo(ctx, seqtypes.ToBChainID, nonce)
+			if err != nil {
+				return nil, fmt.Errorf("unable to fetch tob cert: %w", err)
+			}
+
+			tobCerts = append(tobCerts, tobCert)
+		}
+		return tobCerts, nil
+	}
+
+	prevCert, err := s.srpc.GetCertByChainInfo(ctx, chainID, height)
+	if err != nil {
+		log.WithError(err).Warn("unable to fetch previous block certs, might be the first block")
+	}
 	cert, err := s.srpc.GetCertByChainInfo(ctx, chainID, height)
 	if err != nil {
-		return nil, common.ErrCannotFetchCurrentRoBCert
-	}
-	prevToBNonce := uint64(0)
-	if height > 0 {
-		certPrev, err := s.srpc.GetCertByChainInfo(ctx, chainID, height-1)
-		if err != nil {
-			epochLowestToBNonce, err := s.srpc.GetEpochLowestToBNonce(ctx, cert.Epoch)
-			if err != nil {
-				return nil, fmt.Errorf("%w: %w", common.ErrCannotFetchEpochLowestToBNonce, err)
-			}
-			prevToBNonce = epochLowestToBNonce
-		} else {
-			prevToBNonce = certPrev.ToBNonce + 1
-		}
-	} else {
-		epochLowestToBNonce, err := s.srpc.GetEpochLowestToBNonce(ctx, cert.Epoch)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", common.ErrCannotFetchEpochLowestToBNonce, err)
-		}
-		prevToBNonce = epochLowestToBNonce
-	}
-
-	tobCerts := make([]*seqtypes.DACertInfo, 0, cert.ToBNonce-prevToBNonce+1)
-	for nonce := prevToBNonce; nonce <= cert.ToBNonce; nonce++ {
-		tobCert, err := s.srpc.GetCertByChainInfo(ctx, seqtypes.ToBChainID, nonce)
-		// when the error belongs to either of the following two, we consider the block is not managed by NodeKit
-		if errors.Is(err, seqtypes.ErrCertNotExists) || errors.Is(err, seqtypes.ErrCertChunkIDNotExists) {
+		// case: current RoB not exists but prev RoB exists, deliver ToBs in between nonce [prevRoB.ToBNonce+1, highestSettledToBNonce]
+		if prevCert == nil && !errors.Is(err, seqtypes.ErrCertNotExists) && !errors.Is(err, seqtypes.ErrCertChunkIDNotExists) {
+			// must be http error or db on SEQ is failing
 			return nil, err
 		}
+		// current rob not exists, fetch all the certs of the tob chunks
+		startToBNonce := prevCert.ToBNonce + 1
+		tobCerts, err := collectToBCertsInRange(startToBNonce, cert.ToBNonce)
 		if err != nil {
-			return nil, common.ErrCannotFetchToBCert
+			return nil, err
 		}
-
-		tobCerts = append(tobCerts, tobCert)
+		return &common.RollupBlockCertInfo{
+			RoBCert:  nil,
+			ToBCerts: tobCerts,
+		}, nil
 	}
 
-	return &common.RollupBlockCertInfo{
-		RoBCert:  cert,
-		ToBCerts: tobCerts,
-	}, nil
+	// case: current rob exists
+	if cert.ToBNonce > highestSettledToBNonce {
+		// current rob is not settled, deliver tobs in range [prevCert.ToBNonce+1, highsetSettledToBNonce]
+		sNonce, err := startToBNonce(prevCert, cert)
+		if err != nil {
+			return nil, err
+		}
+		tobCerts, err := collectToBCertsInRange(sNonce, cert.ToBNonce)
+		if err != nil {
+			return nil, err
+		}
+		return &common.RollupBlockCertInfo{
+			RoBCert:  nil,
+			ToBCerts: tobCerts,
+		}, nil
+	} else {
+		// current rob is settled, deliver tobs in range [prevCert.ToBNonce+1, curCert.ToBNonce] plus this rob
+		sNonce, err := startToBNonce(prevCert, cert)
+		if err != nil {
+			return nil, err
+		}
+		tobCerts, err := collectToBCertsInRange(sNonce, cert.ToBNonce)
+		if err != nil {
+			return nil, err
+		}
+		return &common.RollupBlockCertInfo{
+			RoBCert:  cert,
+			ToBCerts: tobCerts,
+		}, nil
+	}
 }
 
 func (s *SeqClient) Epoch() uint64 {

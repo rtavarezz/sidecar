@@ -405,7 +405,7 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	rollupBlockCerts, err := s.seq.GetRollupBlockCerts(ctx, getPayloadReq.ChainID, getPayloadReq.BlockNumber)
-	if errors.Is(err, common.ErrCannotFetchCurrentRoBCert) || errors.Is(err, seqtypes.ErrCertNotExists) || errors.Is(err, seqtypes.ErrCertChunkIDNotExists) {
+	if errors.Is(err, seqtypes.ErrCertNotExists) || errors.Is(err, seqtypes.ErrCertChunkIDNotExists) {
 		s.respondError(w, http.StatusNoContent, fmt.Sprintf("block not managed by NodeKit: %s", err.Error()))
 		return
 	} else if err != nil {
