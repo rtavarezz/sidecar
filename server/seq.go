@@ -334,8 +334,11 @@ func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, hei
 	}
 
 	prevCert, err := s.srpc.GetCertByChainInfo(ctx, chainID, height)
-	if err != nil {
-		log.WithError(err).Warn("unable to fetch previous block certs, might be the first block")
+	if err != nil && !errors.Is(err, seqtypes.ErrCertNotExists) && !errors.Is(err, seqtypes.ErrCertChunkIDNotExists) {
+		// some http error or db error on SEQ
+		return nil, err
+	} else if err != nil {
+		log.WithError(err).Warn("unable to get previous rob cert")
 	}
 	cert, err := s.srpc.GetCertByChainInfo(ctx, chainID, height)
 	if err != nil {
@@ -343,6 +346,10 @@ func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, hei
 		if prevCert == nil && !errors.Is(err, seqtypes.ErrCertNotExists) && !errors.Is(err, seqtypes.ErrCertChunkIDNotExists) {
 			// must be http error or db on SEQ is failing
 			return nil, err
+		}
+		// both prevCert and curCert not exists, we consider this block is not managed by SEQ
+		if prevCert == nil {
+			return nil, fmt.Errorf("both certs for prev rob and this rob not exists")
 		}
 		// current rob not exists, fetch all the certs of the tob chunks
 		tobCerts, err := collectToBCertsInRange(prevCert.ToBNonce+1, highestSettledToBNonce)
