@@ -312,11 +312,11 @@ func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, hei
 		return nil, err
 	}
 
-	startToBNonce := func(pCert *seqtypes.DACertInfo, cCert *seqtypes.DACertInfo) (uint64, error) {
+	startToBNonce := func(pCert *seqtypes.DACertInfo, cCert *seqtypes.DACertInfo) uint64 {
 		if pCert == nil {
-			return s.srpc.GetEpochLowestToBNonce(ctx, cCert.Epoch)
+			return highestSettledToBNonce
 		} else {
-			return pCert.ToBNonce + 1, nil
+			return pCert.ToBNonce + 1
 		}
 	}
 
@@ -345,8 +345,7 @@ func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, hei
 			return nil, err
 		}
 		// current rob not exists, fetch all the certs of the tob chunks
-		startToBNonce := prevCert.ToBNonce + 1
-		tobCerts, err := collectToBCertsInRange(startToBNonce, cert.ToBNonce)
+		tobCerts, err := collectToBCertsInRange(prevCert.ToBNonce+1, highestSettledToBNonce)
 		if err != nil {
 			return nil, err
 		}
@@ -359,10 +358,7 @@ func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, hei
 	// case: current rob exists
 	if cert.ToBNonce > highestSettledToBNonce {
 		// current rob is not settled, deliver tobs in range [prevCert.ToBNonce+1, highsetSettledToBNonce]
-		sNonce, err := startToBNonce(prevCert, cert)
-		if err != nil {
-			return nil, err
-		}
+		sNonce := startToBNonce(prevCert, cert)
 		tobCerts, err := collectToBCertsInRange(sNonce, cert.ToBNonce)
 		if err != nil {
 			return nil, err
@@ -373,10 +369,7 @@ func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, hei
 		}, nil
 	} else {
 		// current rob is settled, deliver tobs in range [prevCert.ToBNonce+1, curCert.ToBNonce] plus this rob
-		sNonce, err := startToBNonce(prevCert, cert)
-		if err != nil {
-			return nil, err
-		}
+		sNonce := startToBNonce(prevCert, cert)
 		tobCerts, err := collectToBCertsInRange(sNonce, cert.ToBNonce)
 		if err != nil {
 			return nil, err
