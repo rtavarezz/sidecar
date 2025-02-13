@@ -9,6 +9,7 @@ import (
 	abls "github.com/AnomalyFi/hypersdk/crypto/bls"
 	"github.com/ava-labs/avalanchego/ids"
 
+	"github.com/AnomalyFi/sidecar/arcadia"
 	"github.com/AnomalyFi/sidecar/common"
 	"github.com/AnomalyFi/sidecar/config"
 	"github.com/AnomalyFi/sidecar/server"
@@ -97,14 +98,21 @@ func Main() {
 		log.WithError(err).Fatal("unable to instantiate SEQ client")
 	}
 
+	arcadiaCli, err := arcadia.NewArcadiaClient(log, *arcadiaURL)
+	if err != nil {
+		log.WithError(err).Fatal("unable to create arcadia client")
+	}
+
 	opts := server.SidecarServiceOpts{
 		Log:           log,
 		ListenAddr:    *listenAddr,
-		ArcadiaURL:    *arcadiaURL,
 		ManagerPubkey: managerPK,
 		ChainID:       *chainID,
 
-		SeqClient: seqCli,
+		// TODO: add da client here
+		// DAClient: ,
+		SeqClient:     seqCli,
+		ArcadiaClient: arcadiaCli,
 	}
 	service, err := server.NewSidecarService(opts)
 	if err != nil {

@@ -1,9 +1,16 @@
 package utils
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/ethereum/go-ethereum/core/types"
+)
+
+type ContextKey string
+
+var (
+	SignatureContextKey ContextKey = "signature"
 )
 
 func ValidateRawTx(rawTxBytes []byte) (bool, *types.Transaction, error) {
@@ -29,4 +36,11 @@ func ValidateRawTx(rawTxBytes []byte) (bool, *types.Transaction, error) {
 
 	// TODO: some signature verification may needed
 	return true, &tx, err
+}
+
+// GetSignatureFromContext retrieves the signature (as string) from the context.
+// It returns the signature and true if present, or nil and false if not.
+func GetSignatureFromContext(ctx context.Context) (string, bool) {
+	sig, ok := ctx.Value(SignatureContextKey).(string)
+	return sig, ok
 }

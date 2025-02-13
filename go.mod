@@ -3,8 +3,8 @@ module github.com/AnomalyFi/sidecar
 go 1.22.8
 
 require (
-	github.com/AnomalyFi/hypersdk v0.9.7-arcadia.13
-	github.com/AnomalyFi/nodekit-seq v0.9.17-sidecar.12
+	github.com/AnomalyFi/hypersdk v0.9.7-arcadia.22
+	github.com/AnomalyFi/nodekit-seq v0.9.27
 	github.com/ava-labs/avalanchego v1.11.10
 	github.com/ethereum/go-ethereum v1.13.14
 	github.com/flashbots/go-boost-utils v1.8.1
@@ -12,7 +12,6 @@ require (
 	github.com/gorilla/mux v1.8.1
 	github.com/sirupsen/logrus v1.9.3
 	github.com/stretchr/testify v1.8.4
-
 )
 
 require (
@@ -21,7 +20,7 @@ require (
 	github.com/DataDog/zstd v1.5.2 // indirect
 	github.com/Microsoft/go-winio v0.6.1 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
-	github.com/bits-and-blooms/bitset v1.10.0 // indirect
+	github.com/bits-and-blooms/bitset v1.10.0
 	github.com/btcsuite/btcd/btcutil v1.1.3 // indirect
 	github.com/celestiaorg/nmt v0.20.0 // indirect
 	github.com/cenkalti/backoff/v4 v4.2.1 // indirect

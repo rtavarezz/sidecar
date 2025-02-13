@@ -2,6 +2,7 @@ package common
 
 import (
 	"crypto/sha256"
+	"errors"
 	"math/big"
 	"os"
 	"strconv"
@@ -11,6 +12,13 @@ import (
 
 const (
 	SlotTimeSecMainnet = 12
+)
+
+var (
+	ErrCannotFetchCurrentRoBCert      = errors.New("cannot fetch current rob cert")
+	ErrCannotFetchPrevRoBCert         = errors.New("cannot fetch prev rob cert")
+	ErrCannotFetchEpochLowestToBNonce = errors.New("cannot fetch epoch lowest tob nonce")
+	ErrCannotFetchToBCert             = errors.New("cannot fetch tob cert at nonce")
 )
 
 func GetEnv(key, defaultValue string) string {

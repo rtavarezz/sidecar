@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/AnomalyFi/nodekit-seq/actions"
 	"github.com/AnomalyFi/nodekit-seq/auth"
 	srpc "github.com/AnomalyFi/nodekit-seq/rpc"
+	seqtypes "github.com/AnomalyFi/nodekit-seq/types"
 	"github.com/AnomalyFi/sidecar/common"
 	"github.com/ava-labs/avalanchego/ids"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -27,6 +29,7 @@ type ISeqClient interface {
 	RegisterRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error)
 	OptOutRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error)
 	RollupRegistrationInfo(ctx context.Context) (*hactions.RollupInfo, error)
+	GetRollupBlockCerts(ctx context.Context, chainID string, height uint64) (*common.RollupBlockCertInfo, error)
 	CurrentEpoch() uint64
 	Pubkey() []byte
 }
@@ -297,6 +300,45 @@ func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.Rollu
 	}
 
 	return txID, entranceEpoch, err
+}
+
+func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, height uint64) (*common.RollupBlockCertInfo, error) {
+	cert, err := s.srpc.GetCertByChainInfo(ctx, chainID, height)
+	if err != nil {
+		return nil, common.ErrCannotFetchCurrentRoBCert
+	}
+	prevToBNonce := uint64(0)
+	if height > 0 {
+		certPrev, err := s.srpc.GetCertByChainInfo(ctx, chainID, height-1)
+		if err != nil {
+			epochLowestToBNonce, err := s.srpc.GetEpochLowestToBNonce(ctx, cert.Epoch)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", common.ErrCannotFetchEpochLowestToBNonce, err)
+			}
+			prevToBNonce = epochLowestToBNonce
+		} else {
+			prevToBNonce = certPrev.ToBNonce + 1
+		}
+	}
+
+	tobCerts := make([]*seqtypes.DACertInfo, 0, cert.ToBNonce-prevToBNonce+1)
+	for nonce := prevToBNonce; nonce <= cert.ToBNonce; nonce++ {
+		tobCert, err := s.srpc.GetCertByChainInfo(ctx, seqtypes.ToBChainID, nonce)
+		// when the error belongs to either of the following two, we consider the block is not managed by NodeKit
+		if errors.Is(err, seqtypes.ErrCertNotExists) || errors.Is(err, seqtypes.ErrCertChunkIDNotExists) {
+			return nil, err
+		}
+		if err != nil {
+			return nil, common.ErrCannotFetchToBCert
+		}
+
+		tobCerts = append(tobCerts, tobCert)
+	}
+
+	return &common.RollupBlockCertInfo{
+		RoBCert:  cert,
+		ToBCerts: tobCerts,
+	}, nil
 }
 
 func (s *SeqClient) Epoch() uint64 {

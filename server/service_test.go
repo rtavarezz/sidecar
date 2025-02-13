@@ -13,6 +13,7 @@ import (
 	"github.com/AnomalyFi/sidecar/arcadia"
 	marcadia "github.com/AnomalyFi/sidecar/arcadia/mocks"
 	"github.com/AnomalyFi/sidecar/common"
+	mda "github.com/AnomalyFi/sidecar/da/mocks"
 	mseq "github.com/AnomalyFi/sidecar/server/mocks"
 	"github.com/ava-labs/avalanchego/ids"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -29,6 +30,7 @@ type testBackend struct {
 	managerSk      *bls.SecretKey
 	mockSeq        *mseq.MockISeqClient
 	mockArcadiaCli *marcadia.MockIArcadiaClient
+	mockDACli      *mda.MockIDAClient
 }
 
 // newTestBackend creates a new backend, initializes mock relays, registers them and return the instance
@@ -43,27 +45,29 @@ func newTestBackend(t *testing.T) *testBackend {
 
 	testLog.Logger.SetLevel(logrus.DebugLevel)
 
+	mockSeqCli := mseq.NewMockISeqClient(t)
+	mockArcadiaCli := marcadia.NewMockIArcadiaClient(t)
+	mockDACli := mda.NewMockIDAClient(t)
+
 	opts := SidecarServiceOpts{
 		Log:           testLog,
 		ListenAddr:    "localhost:12345",
-		ArcadiaURL:    "localhost:9090",
 		ChainID:       "0x96",
 		ManagerPubkey: pk,
 
-		Mocking: true,
+		Mocking:       true,
+		SeqClient:     mockSeqCli,
+		DAClient:      mockDACli,
+		ArcadiaClient: mockArcadiaCli,
 	}
+
 	service, err := NewSidecarService(opts)
 	require.NoError(t, err)
-
-	mockSeqCli := mseq.NewMockISeqClient(t)
-	mockArcadiaCli := marcadia.NewMockIArcadiaClient(t)
-
-	service.seq = mockSeqCli
-	service.arcadiaClient = mockArcadiaCli
 
 	backend.boost = service
 	backend.mockSeq = mockSeqCli
 	backend.mockArcadiaCli = mockArcadiaCli
+	backend.mockDACli = mockDACli
 	return &backend
 }
 
