@@ -4,15 +4,20 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
+	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/AnomalyFi/hypersdk/codec"
 	"github.com/AnomalyFi/nodekit-seq/auth"
+	"github.com/AnomalyFi/nodekit-seq/types"
 	"github.com/AnomalyFi/sidecar/arcadia"
 	marcadia "github.com/AnomalyFi/sidecar/arcadia/mocks"
 	"github.com/AnomalyFi/sidecar/common"
+	"github.com/AnomalyFi/sidecar/da"
 	mda "github.com/AnomalyFi/sidecar/da/mocks"
 	mseq "github.com/AnomalyFi/sidecar/server/mocks"
 	"github.com/ava-labs/avalanchego/ids"
@@ -49,6 +54,8 @@ func newTestBackend(t *testing.T) *testBackend {
 	mockArcadiaCli := marcadia.NewMockIArcadiaClient(t)
 	mockDACli := mda.NewMockIDAClient(t)
 
+	mockSeqCli.EXPECT().RollupRegistrationInfo(mock.Anything).Return(nil, nil).Once()
+
 	opts := SidecarServiceOpts{
 		Log:           testLog,
 		ListenAddr:    "localhost:12345",
@@ -77,18 +84,17 @@ func (be *testBackend) request(t *testing.T, method, path string, payload any) *
 	var err error
 
 	var sigStr string
-	var rollupSigStr string
 	switch path {
+	case pathGetPayload:
+		fallthrough
+	case pathGetPayloadDA:
+		fallthrough
 	case pathOptOutRollup:
 		fallthrough
 	case pathRegisterRollup:
 		sig := managerSign(t, be.managerSk, payload)
 		sigBytes := sig.Bytes()
 		sigStr = hexutil.Encode(sigBytes[:])
-	case pathGetPayload:
-		rollupSig := rollupSign(t, be.managerSk, payload)
-		rollupSigBytes := rollupSig.Bytes()
-		rollupSigStr = hexutil.Encode(rollupSigBytes[:])
 	default:
 	}
 
@@ -102,7 +108,6 @@ func (be *testBackend) request(t *testing.T, method, path string, payload any) *
 
 	require.NoError(t, err)
 	req.Header.Set(ManagerSigHeader, sigStr)
-	req.Header.Set(common.RollupSigHeader, rollupSigStr)
 	rr := httptest.NewRecorder()
 	be.boost.getRouter().ServeHTTP(rr, req)
 	return rr
@@ -260,14 +265,72 @@ func TestGetPayload(t *testing.T) {
 	require.Equal(t, []hexutil.Bytes(nil), payloadResp.Transactions)
 }
 
-func managerSign(t *testing.T, sk *bls.SecretKey, payload any) *bls.Signature {
-	t.Helper()
-	payloadBytes, err := json.Marshal(payload)
+func TestGetPayloadFromDA(t *testing.T) {
+	backend := newTestBackend(t)
+	rollupChainID := big.NewInt(45200)
+	rollupChainIDStr := hexutil.EncodeBig(rollupChainID)
+	rollupHeight := uint64(102)
+
+	prevRoBTobNonce := uint64(1)
+	curRoBToBNonce := uint64(4)
+
+	newBlobInfo := func(blobID []byte) []byte {
+		blob := &da.BlobInfo{
+			BlobID: []da.DACertificate{da.DACertificate(blobID)},
+		}
+		raw, err := json.Marshal(blob)
+		require.NoError(t, err)
+		return raw
+	}
+
+	certInfo := common.RollupBlockCertInfo{
+		RoBCert: &types.DACertInfo{
+			DAType:      da.CelestiaDA,
+			ChainID:     rollupChainIDStr,
+			BlockNumber: rollupHeight,
+			ToBNonce:    curRoBToBNonce,
+			Cert:        newBlobInfo([]byte("rob-blob-id")),
+		},
+		ToBCerts: func() []*types.DACertInfo {
+			certs := make([]*types.DACertInfo, 0)
+			for nonce := prevRoBTobNonce; nonce <= curRoBToBNonce; nonce++ {
+				cert := types.DACertInfo{
+					DAType:      da.CelestiaDA,
+					ChainID:     "tob",
+					BlockNumber: nonce,
+					ToBNonce:    nonce,
+					Cert:        newBlobInfo([]byte(fmt.Sprintf("tob-blob-id-%d", nonce))),
+				}
+				certs = append(certs, &cert)
+			}
+			return certs
+		}(),
+	}
+	mockPayloadTxs := []hexutil.Bytes{
+		[]byte("tx1"),
+		[]byte("tx2"),
+		[]byte("tx3"),
+	}
+	backend.mockSeq.EXPECT().GetRollupBlockCerts(mock.Anything, rollupChainIDStr, rollupHeight).Return(&certInfo, nil)
+	backend.mockDACli.EXPECT().GetPayloadByCerts(mock.Anything, &certInfo).Return(mockPayloadTxs, nil)
+
+	getPayloadReq := arcadia.GetPayloadRequest{
+		ChainID:     rollupChainIDStr,
+		BlockNumber: rollupHeight,
+	}
+	rr := backend.request(t, http.MethodPost, pathGetPayloadDA, getPayloadReq)
+	rrBody, err := io.ReadAll(rr.Body)
 	require.NoError(t, err)
-	return bls.Sign(sk, payloadBytes)
+	t.Logf("rrBody: %s\n", rrBody)
+	require.Equal(t, http.StatusOK, rr.Code)
+
+	payloadResp := new(arcadia.GetPayloadResponse)
+	err = json.Unmarshal(rrBody, payloadResp)
+	require.NoError(t, err)
+	require.Equal(t, mockPayloadTxs, payloadResp.Transactions)
 }
 
-func rollupSign(t *testing.T, sk *bls.SecretKey, payload any) *bls.Signature {
+func managerSign(t *testing.T, sk *bls.SecretKey, payload any) *bls.Signature {
 	t.Helper()
 	payloadBytes, err := json.Marshal(payload)
 	require.NoError(t, err)

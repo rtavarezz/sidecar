@@ -3,6 +3,8 @@
 package mocks
 
 import (
+	context "context"
+
 	common "github.com/AnomalyFi/sidecar/common"
 
 	hexutil "github.com/ethereum/go-ethereum/common/hexutil"
@@ -23,9 +25,9 @@ func (_m *MockIDAClient) EXPECT() *MockIDAClient_Expecter {
 	return &MockIDAClient_Expecter{mock: &_m.Mock}
 }
 
-// GetPayloadByCerts provides a mock function with given fields: _a0
-func (_m *MockIDAClient) GetPayloadByCerts(_a0 *common.RollupBlockCertInfo) ([]hexutil.Bytes, error) {
-	ret := _m.Called(_a0)
+// GetPayloadByCerts provides a mock function with given fields: ctx, certInfo
+func (_m *MockIDAClient) GetPayloadByCerts(ctx context.Context, certInfo *common.RollupBlockCertInfo) ([]hexutil.Bytes, error) {
+	ret := _m.Called(ctx, certInfo)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetPayloadByCerts")
@@ -33,19 +35,19 @@ func (_m *MockIDAClient) GetPayloadByCerts(_a0 *common.RollupBlockCertInfo) ([]h
 
 	var r0 []hexutil.Bytes
 	var r1 error
-	if rf, ok := ret.Get(0).(func(*common.RollupBlockCertInfo) ([]hexutil.Bytes, error)); ok {
-		return rf(_a0)
+	if rf, ok := ret.Get(0).(func(context.Context, *common.RollupBlockCertInfo) ([]hexutil.Bytes, error)); ok {
+		return rf(ctx, certInfo)
 	}
-	if rf, ok := ret.Get(0).(func(*common.RollupBlockCertInfo) []hexutil.Bytes); ok {
-		r0 = rf(_a0)
+	if rf, ok := ret.Get(0).(func(context.Context, *common.RollupBlockCertInfo) []hexutil.Bytes); ok {
+		r0 = rf(ctx, certInfo)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]hexutil.Bytes)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(*common.RollupBlockCertInfo) error); ok {
-		r1 = rf(_a0)
+	if rf, ok := ret.Get(1).(func(context.Context, *common.RollupBlockCertInfo) error); ok {
+		r1 = rf(ctx, certInfo)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -59,14 +61,15 @@ type MockIDAClient_GetPayloadByCerts_Call struct {
 }
 
 // GetPayloadByCerts is a helper method to define mock.On call
-//   - _a0 *common.RollupBlockCertInfo
-func (_e *MockIDAClient_Expecter) GetPayloadByCerts(_a0 interface{}) *MockIDAClient_GetPayloadByCerts_Call {
-	return &MockIDAClient_GetPayloadByCerts_Call{Call: _e.mock.On("GetPayloadByCerts", _a0)}
+//   - ctx context.Context
+//   - certInfo *common.RollupBlockCertInfo
+func (_e *MockIDAClient_Expecter) GetPayloadByCerts(ctx interface{}, certInfo interface{}) *MockIDAClient_GetPayloadByCerts_Call {
+	return &MockIDAClient_GetPayloadByCerts_Call{Call: _e.mock.On("GetPayloadByCerts", ctx, certInfo)}
 }
 
-func (_c *MockIDAClient_GetPayloadByCerts_Call) Run(run func(_a0 *common.RollupBlockCertInfo)) *MockIDAClient_GetPayloadByCerts_Call {
+func (_c *MockIDAClient_GetPayloadByCerts_Call) Run(run func(ctx context.Context, certInfo *common.RollupBlockCertInfo)) *MockIDAClient_GetPayloadByCerts_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(*common.RollupBlockCertInfo))
+		run(args[0].(context.Context), args[1].(*common.RollupBlockCertInfo))
 	})
 	return _c
 }
@@ -76,7 +79,7 @@ func (_c *MockIDAClient_GetPayloadByCerts_Call) Return(_a0 []hexutil.Bytes, _a1 
 	return _c
 }
 
-func (_c *MockIDAClient_GetPayloadByCerts_Call) RunAndReturn(run func(*common.RollupBlockCertInfo) ([]hexutil.Bytes, error)) *MockIDAClient_GetPayloadByCerts_Call {
+func (_c *MockIDAClient_GetPayloadByCerts_Call) RunAndReturn(run func(context.Context, *common.RollupBlockCertInfo) ([]hexutil.Bytes, error)) *MockIDAClient_GetPayloadByCerts_Call {
 	_c.Call.Return(run)
 	return _c
 }

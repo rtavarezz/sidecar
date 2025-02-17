@@ -29,7 +29,6 @@ import (
 
 var (
 	errServerAlreadyRunning = errors.New("server already running")
-	nilResponse             = struct{}{}
 )
 
 const ManagerSigHeader = "X-Sidecar-Manager-Sig"
@@ -44,8 +43,9 @@ type SidecarServiceOpts struct {
 	Log        *logrus.Entry
 	ListenAddr string
 
-	ChainID       string
-	ManagerPubkey *bls.PublicKey // for rollup registration & exits
+	ChainID string
+	// this manager pubkey should be the same as the rollup sequencer pubkey
+	ManagerPubkey *bls.PublicKey
 
 	Mocking       bool
 	SeqClient     ISeqClient
@@ -413,7 +413,7 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 		return
 	}
 
-	payloadTxs, err := s.da.GetPayloadByCerts(rollupBlockCerts)
+	payloadTxs, err := s.da.GetPayloadByCerts(ctx, rollupBlockCerts)
 	if err != nil {
 		s.respondError(w, http.StatusInternalServerError, fmt.Sprintf("unable to fetch payload from DA: %s", err.Error()))
 		return
