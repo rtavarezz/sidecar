@@ -32,6 +32,7 @@ type ISeqClient interface {
 	GetRollupBlockCerts(ctx context.Context, chainID string, height uint64) (*common.RollupBlockCertInfo, error)
 	CurrentEpoch() uint64
 	Pubkey() []byte
+	Parser() chain.Parser
 }
 
 var _ ISeqClient = (*SeqClient)(nil)
@@ -431,4 +432,8 @@ listenTx:
 	}
 
 	return tx.ID(), res, nil
+}
+
+func (s *SeqClient) Parser() chain.Parser {
+	return s.parser
 }

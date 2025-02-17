@@ -8,6 +8,7 @@ import (
 	"github.com/AnomalyFi/sidecar/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/rollkit/go-da"
+	"github.com/sirupsen/logrus"
 )
 
 type DACertificate = []byte
@@ -27,12 +28,15 @@ var _ IDAClient = (*DAClient)(nil)
 type DAClientConfig struct {
 	DA        da.DA
 	SEQParser chain.Parser
+	Logger    *logrus.Entry
 
 	RollupChainID string
 	BlobNamespace []byte
 }
 
 type DAClient struct {
+	logger *logrus.Entry
+
 	cli       da.DA
 	seqParser chain.Parser
 
@@ -42,6 +46,8 @@ type DAClient struct {
 
 func NewDAClient(cfg *DAClientConfig) (*DAClient, error) {
 	return &DAClient{
+		logger: cfg.Logger,
+
 		cli:       cfg.DA,
 		seqParser: cfg.SEQParser,
 

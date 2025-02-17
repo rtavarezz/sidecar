@@ -12,6 +12,7 @@ import (
 	"github.com/AnomalyFi/sidecar/arcadia"
 	"github.com/AnomalyFi/sidecar/common"
 	"github.com/AnomalyFi/sidecar/config"
+	"github.com/AnomalyFi/sidecar/da"
 	"github.com/AnomalyFi/sidecar/server"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/flashbots/go-boost-utils/bls"
@@ -50,6 +51,11 @@ var (
 	seqURI       = flag.String("seq-url", "http://seq.url", "seq url")
 	seqNetworkID = flag.Uint64("seq-network-id", 1337, "seq network id")
 	seqChainID   = flag.String("seq-chain-id", "2ovyyykSRhNQr3q8kZLsKwKuf1zW26cykpa8wcDN4XETxectxd", "seq chain id")
+
+	// celestia da
+	celestiaNamespace   = flag.String("celestia-namespace", "0xnodekit", "the name space chunks are submitted to")
+	celestiaRPCAddr     = flag.String("celestia-url", "http://celestia.rpc", "the rpc url of the celestia light node")
+	celestiaAccessToken = flag.String("celestia-access-token", "celestia-access-token", "the token to authenticate the da client")
 )
 
 var log = logrus.NewEntry(logrus.New())
@@ -103,14 +109,37 @@ func Main() {
 		log.WithError(err).Fatal("unable to create arcadia client")
 	}
 
+	celestiaNamespace, err := hexutil.Decode(*celestiaNamespace)
+	if err != nil {
+		log.WithError(err).Fatal("unable to parse celestia namespace")
+	}
+	celestiaDA, err := da.NewCelestiaDA(&da.CelestiaConfig{
+		NamespaceID: celestiaNamespace,
+		RPCAddr:     *celestiaRPCAddr,
+		AccessToken: *celestiaAccessToken,
+	})
+	if err != nil {
+		log.WithError(err).Fatal("unable to create celestia da")
+	}
+	daClient, err := da.NewDAClient(&da.DAClientConfig{
+		Logger:    log,
+		DA:        celestiaDA,
+		SEQParser: seqCli.Parser(),
+
+		RollupChainID: *chainID,
+		BlobNamespace: celestiaNamespace,
+	})
+	if err != nil {
+		log.WithError(err).Fatal("unable to create da client")
+	}
+
 	opts := server.SidecarServiceOpts{
 		Log:           log,
 		ListenAddr:    *listenAddr,
 		ManagerPubkey: managerPK,
 		ChainID:       *chainID,
 
-		// TODO: add da client here
-		// DAClient: ,
+		DAClient:      daClient,
 		SeqClient:     seqCli,
 		ArcadiaClient: arcadiaCli,
 	}

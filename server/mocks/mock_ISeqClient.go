@@ -4,6 +4,8 @@ package mocks
 
 import (
 	actions "github.com/AnomalyFi/hypersdk/actions"
+	chain "github.com/AnomalyFi/hypersdk/chain"
+
 	common "github.com/AnomalyFi/sidecar/common"
 
 	context "context"
@@ -193,6 +195,53 @@ func (_c *MockISeqClient_OptOutRollup_Call) Return(_a0 ids.ID, _a1 uint64, _a2 e
 }
 
 func (_c *MockISeqClient_OptOutRollup_Call) RunAndReturn(run func(context.Context, *common.RollupRegistration) (ids.ID, uint64, error)) *MockISeqClient_OptOutRollup_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Parser provides a mock function with given fields:
+func (_m *MockISeqClient) Parser() chain.Parser {
+	ret := _m.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for Parser")
+	}
+
+	var r0 chain.Parser
+	if rf, ok := ret.Get(0).(func() chain.Parser); ok {
+		r0 = rf()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(chain.Parser)
+		}
+	}
+
+	return r0
+}
+
+// MockISeqClient_Parser_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Parser'
+type MockISeqClient_Parser_Call struct {
+	*mock.Call
+}
+
+// Parser is a helper method to define mock.On call
+func (_e *MockISeqClient_Expecter) Parser() *MockISeqClient_Parser_Call {
+	return &MockISeqClient_Parser_Call{Call: _e.mock.On("Parser")}
+}
+
+func (_c *MockISeqClient_Parser_Call) Run(run func()) *MockISeqClient_Parser_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockISeqClient_Parser_Call) Return(_a0 chain.Parser) *MockISeqClient_Parser_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockISeqClient_Parser_Call) RunAndReturn(run func() chain.Parser) *MockISeqClient_Parser_Call {
 	_c.Call.Return(run)
 	return _c
 }
