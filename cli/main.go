@@ -53,8 +53,8 @@ var (
 	seqChainID   = flag.String("seq-chain-id", "2ovyyykSRhNQr3q8kZLsKwKuf1zW26cykpa8wcDN4XETxectxd", "seq chain id")
 
 	// celestia da
-	celestiaNamespace   = flag.String("celestia-namespace", "0xnodekit", "the name space chunks are submitted to")
-	celestiaRPCAddr     = flag.String("celestia-url", "http://celestia.rpc", "the rpc url of the celestia light node")
+	celestiaNamespace   = flag.String("celestia-namespace", "nodekit", "the name space chunks are submitted to")
+	celestiaRPCAddr     = flag.String("celestia-url", "http://172.17.0.1:26658", "the rpc url of the celestia light node")
 	celestiaAccessToken = flag.String("celestia-access-token", "celestia-access-token", "the token to authenticate the da client")
 )
 
@@ -109,10 +109,7 @@ func Main() {
 		log.WithError(err).Fatal("unable to create arcadia client")
 	}
 
-	celestiaNamespace, err := hexutil.Decode(*celestiaNamespace)
-	if err != nil {
-		log.WithError(err).Fatal("unable to parse celestia namespace")
-	}
+	celestiaNamespace := []byte(*celestiaNamespace)
 	celestiaDA, err := da.NewCelestiaDA(&da.CelestiaConfig{
 		NamespaceID: celestiaNamespace,
 		RPCAddr:     *celestiaRPCAddr,

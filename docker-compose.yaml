@@ -15,7 +15,7 @@ services:
       - "--seq-network-id=${SEQ_NETWORK_ID}"
       - "--seq-chain-id=${SEQ_CHAIN_ID}"
       - "--celestia-namespace=${CELESTIA_NAMESPACE}"
-      - "--celestia-url=${CELESTIA_URL}"
+      - "--celestia-url=${CELESTIA_RPC_URL}"
       - "--celestia-access-token=${CELESTIA_ACCESS_TOKEN}"
     environment:
       - "LOG_LEVEL=debug"
