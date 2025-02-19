@@ -73,9 +73,9 @@ func (_c *MockISeqClient_CurrentEpoch_Call) RunAndReturn(run func() uint64) *Moc
 	return _c
 }
 
-// GetRollupBlockCerts provides a mock function with given fields: ctx, chainID, height
-func (_m *MockISeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, height uint64) (*common.RollupBlockCertInfo, error) {
-	ret := _m.Called(ctx, chainID, height)
+// GetRollupBlockCerts provides a mock function with given fields: ctx, chainID, height, force
+func (_m *MockISeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, height uint64, force bool) (*common.RollupBlockCertInfo, error) {
+	ret := _m.Called(ctx, chainID, height, force)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetRollupBlockCerts")
@@ -83,19 +83,19 @@ func (_m *MockISeqClient) GetRollupBlockCerts(ctx context.Context, chainID strin
 
 	var r0 *common.RollupBlockCertInfo
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, uint64) (*common.RollupBlockCertInfo, error)); ok {
-		return rf(ctx, chainID, height)
+	if rf, ok := ret.Get(0).(func(context.Context, string, uint64, bool) (*common.RollupBlockCertInfo, error)); ok {
+		return rf(ctx, chainID, height, force)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, uint64) *common.RollupBlockCertInfo); ok {
-		r0 = rf(ctx, chainID, height)
+	if rf, ok := ret.Get(0).(func(context.Context, string, uint64, bool) *common.RollupBlockCertInfo); ok {
+		r0 = rf(ctx, chainID, height, force)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*common.RollupBlockCertInfo)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, uint64) error); ok {
-		r1 = rf(ctx, chainID, height)
+	if rf, ok := ret.Get(1).(func(context.Context, string, uint64, bool) error); ok {
+		r1 = rf(ctx, chainID, height, force)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -112,13 +112,14 @@ type MockISeqClient_GetRollupBlockCerts_Call struct {
 //   - ctx context.Context
 //   - chainID string
 //   - height uint64
-func (_e *MockISeqClient_Expecter) GetRollupBlockCerts(ctx interface{}, chainID interface{}, height interface{}) *MockISeqClient_GetRollupBlockCerts_Call {
-	return &MockISeqClient_GetRollupBlockCerts_Call{Call: _e.mock.On("GetRollupBlockCerts", ctx, chainID, height)}
+//   - force bool
+func (_e *MockISeqClient_Expecter) GetRollupBlockCerts(ctx interface{}, chainID interface{}, height interface{}, force interface{}) *MockISeqClient_GetRollupBlockCerts_Call {
+	return &MockISeqClient_GetRollupBlockCerts_Call{Call: _e.mock.On("GetRollupBlockCerts", ctx, chainID, height, force)}
 }
 
-func (_c *MockISeqClient_GetRollupBlockCerts_Call) Run(run func(ctx context.Context, chainID string, height uint64)) *MockISeqClient_GetRollupBlockCerts_Call {
+func (_c *MockISeqClient_GetRollupBlockCerts_Call) Run(run func(ctx context.Context, chainID string, height uint64, force bool)) *MockISeqClient_GetRollupBlockCerts_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(string), args[2].(uint64))
+		run(args[0].(context.Context), args[1].(string), args[2].(uint64), args[3].(bool))
 	})
 	return _c
 }
@@ -128,7 +129,7 @@ func (_c *MockISeqClient_GetRollupBlockCerts_Call) Return(_a0 *common.RollupBloc
 	return _c
 }
 
-func (_c *MockISeqClient_GetRollupBlockCerts_Call) RunAndReturn(run func(context.Context, string, uint64) (*common.RollupBlockCertInfo, error)) *MockISeqClient_GetRollupBlockCerts_Call {
+func (_c *MockISeqClient_GetRollupBlockCerts_Call) RunAndReturn(run func(context.Context, string, uint64, bool) (*common.RollupBlockCertInfo, error)) *MockISeqClient_GetRollupBlockCerts_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/flashbots/go-boost-utils/types"
 )
@@ -19,6 +20,12 @@ var (
 	ErrCannotFetchPrevRoBCert         = errors.New("cannot fetch prev rob cert")
 	ErrCannotFetchEpochLowestToBNonce = errors.New("cannot fetch epoch lowest tob nonce")
 	ErrCannotFetchToBCert             = errors.New("cannot fetch tob cert at nonce")
+	ErrRoBNotSettled                  = errors.New("rob not settled")
+	ErrCurRoBCertNotExists            = errors.New("current rob cert not exists ")
+
+	MaxDerivationRetryDuration    = 5 * time.Minute
+	TxInclusionGracePeriod        = 1 * time.Minute
+	PayloadDAConstructionDuration = 30 * time.Second
 )
 
 func GetEnv(key, defaultValue string) string {

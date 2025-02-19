@@ -311,7 +311,7 @@ func TestGetPayloadFromDA(t *testing.T) {
 		[]byte("tx2"),
 		[]byte("tx3"),
 	}
-	backend.mockSeq.EXPECT().GetRollupBlockCerts(mock.Anything, rollupChainIDStr, rollupHeight).Return(&certInfo, nil)
+	backend.mockSeq.EXPECT().GetRollupBlockCerts(mock.Anything, rollupChainIDStr, rollupHeight, false).Return(&certInfo, nil)
 	backend.mockDACli.EXPECT().GetPayloadByCerts(mock.Anything, &certInfo).Return(mockPayloadTxs, nil)
 
 	getPayloadReq := arcadia.GetPayloadRequest{

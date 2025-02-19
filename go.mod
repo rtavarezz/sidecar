@@ -4,7 +4,7 @@ go 1.22.8
 
 require (
 	github.com/AnomalyFi/hypersdk v0.9.7-arcadia.22
-	github.com/AnomalyFi/nodekit-seq v0.9.27-rpc.2
+	github.com/AnomalyFi/nodekit-seq v0.9.27-rpc.5
 	github.com/ava-labs/avalanchego v1.11.10
 	github.com/ethereum/go-ethereum v1.13.14
 	github.com/flashbots/go-boost-utils v1.8.1

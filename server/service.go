@@ -15,7 +15,6 @@ import (
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 
-	seqtypes "github.com/AnomalyFi/nodekit-seq/types"
 	"github.com/AnomalyFi/sidecar/arcadia"
 	"github.com/AnomalyFi/sidecar/common"
 	"github.com/AnomalyFi/sidecar/config"
@@ -62,14 +61,21 @@ type SidecarService struct {
 	chainID       string
 	managerPubkey *bls.PublicKey
 
+	// TODO: persist this
+	registrationHeight uint64
+	latestHeight       uint64
+
 	// TODO: the reboot situation is not implemented, should add later when we finishing up with e2e tests
 	registrationEpoch uint64
 	optOutEpoch       uint64
-	registrationL     sync.RWMutex
+
+	arcadiaDownTime *time.Time
 
 	da            da.IDAClient
 	seq           ISeqClient
 	arcadiaClient arcadia.IArcadiaClient
+
+	l sync.RWMutex
 }
 
 // NewSidecarService created a new SidecarService
@@ -92,6 +98,10 @@ func NewSidecarService(opts SidecarServiceOpts) (*SidecarService, error) {
 
 		startEpoch = registration.StartEpoch
 		optoutEpoch = registration.ExitEpoch
+	}
+
+	if opts.ArcadiaClient.Ping() != nil {
+		return nil, err
 	}
 
 	return &SidecarService{
@@ -252,10 +262,10 @@ func (s *SidecarService) handleRollupRegister(w http.ResponseWriter, req *http.R
 		s.respondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.registrationL.Lock()
+	s.l.Lock()
 	s.optOutEpoch = 0
 	s.registrationEpoch = epoch
-	s.registrationL.Unlock()
+	s.l.Unlock()
 
 	log.WithFields(logrus.Fields{
 		"txID":         txID,
@@ -293,10 +303,10 @@ func (s *SidecarService) handleRollupOptOut(w http.ResponseWriter, req *http.Req
 		return
 	}
 
-	s.registrationL.Lock()
+	s.l.Lock()
 	s.registrationEpoch = 0
 	s.optOutEpoch = epoch
-	s.registrationL.Unlock()
+	s.l.Unlock()
 
 	s.respondOK(w, common.RollupOptOutResponse{
 		TxID:  txID,
@@ -308,11 +318,11 @@ func (s *SidecarService) handleGetPayload(w http.ResponseWriter, req *http.Reque
 	log := s.log.WithField("method", "getPayload")
 	log.Debug("getPayload request starts")
 
-	s.registrationL.RLock()
+	s.l.RLock()
 	registered := s.registrationEpoch != 0
 	optOutEpoch := s.optOutEpoch
 	regEpoch := s.registrationEpoch
-	s.registrationL.RUnlock()
+	s.l.RUnlock()
 
 	currentEpoch := s.seq.CurrentEpoch()
 	// check timing
@@ -333,6 +343,11 @@ func (s *SidecarService) handleGetPayload(w http.ResponseWriter, req *http.Reque
 		s.respondError(w, http.StatusBadRequest, ErrUnableToMarshalPayload.Error())
 		return
 	}
+	log = log.WithFields(logrus.Fields{
+		"chainID":     getPayloadReq.ChainID,
+		"blockNumber": getPayloadReq.BlockNumber,
+	})
+
 	sig, _ := utils.GetSignatureFromContext(req.Context())
 
 	getPayloadResp, err := s.arcadiaClient.GetPayload(getPayloadReq, sig)
@@ -355,6 +370,17 @@ func (s *SidecarService) handleGetPayload(w http.ResponseWriter, req *http.Reque
 	}
 	log.WithField("txs", txs).Debug("delivering txs to chain")
 
+	s.l.Lock()
+	s.latestHeight = getPayloadReq.BlockNumber
+	if s.registrationHeight == 0 {
+		s.registrationHeight = getPayloadReq.BlockNumber
+	}
+	log.WithFields(logrus.Fields{
+		"latestHeight":       getPayloadReq.BlockNumber,
+		"registrationHeight": s.registrationHeight,
+	}).Debug("updating managed heights info")
+	s.l.Unlock()
+
 	s.respondOK(w, getPayloadResp)
 }
 
@@ -363,8 +389,8 @@ func (s *SidecarService) handleGetPayload(w http.ResponseWriter, req *http.Reque
 // this save us RTT from Arcadia to the sidecar, even if Arcadia id down, GetPayload call won't be able to fetch payload from Arcadia but
 // first fetching blob id from SEQ then from DA to construct the txs
 func (s *SidecarService) handleRollupStatus(w http.ResponseWriter, req *http.Request) {
-	s.registrationL.RLock()
-	defer s.registrationL.RUnlock()
+	s.l.RLock()
+	defer s.l.RUnlock()
 
 	payload, err := io.ReadAll(req.Body)
 	if err != nil {
@@ -401,14 +427,61 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 		return
 	}
 
-	ctx := context.Background()
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	rollupBlockCerts, err := s.seq.GetRollupBlockCerts(ctx, getPayloadReq.ChainID, getPayloadReq.BlockNumber)
-	if errors.Is(err, seqtypes.ErrCertNotExists) || errors.Is(err, seqtypes.ErrCertChunkIDNotExists) {
-		s.respondError(w, http.StatusNoContent, fmt.Sprintf("block not managed by NodeKit: %s", err.Error()))
+	log := s.log.WithFields(logrus.Fields{
+		"method":  "handleGetPayloadFromDA",
+		"chainID": getPayloadReq.ChainID,
+		"height":  getPayloadReq.BlockNumber,
+	})
+	log.Debug("receiving GetPayloadDA call")
+
+	if !s.heightManagedByNodekit(getPayloadReq.BlockNumber) {
+		s.respondError(w, http.StatusNoContent, "height not in range")
 		return
-	} else if err != nil {
+	}
+
+	// force querying certs from SEQ without retrying when the current rob cert is nil
+	// the intuition of this is, we "sleep" a grace period letting txs from Arcadia in SEQ mempool to be included
+	force := false
+	s.l.Lock()
+	if s.arcadiaClient.Ping() == nil {
+		s.arcadiaDownTime = nil
+	} else {
+		if s.arcadiaDownTime == nil {
+			now := time.Now()
+			s.arcadiaDownTime = &now
+			log.WithField("now", now).Info("arcadia down, setting arcadia down time to now")
+		} else {
+			if time.Since(*s.arcadiaDownTime) > common.TxInclusionGracePeriod {
+				force = true
+				log.Info("SEQ tx grace period passed, forcing certs querying")
+			} else {
+				s.respondError(w, http.StatusTooEarly, fmt.Sprintf("in grace period of waiting txs from Arcadia land on SEQ: %s", err.Error()))
+				s.l.Unlock()
+				return
+			}
+		}
+	}
+	s.l.Unlock()
+
+	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(ctx, common.PayloadDAConstructionDuration)
+	defer cancel()
+	rollupBlockCerts, err := s.seq.GetRollupBlockCerts(ctx, getPayloadReq.ChainID, getPayloadReq.BlockNumber, force)
+	switch err {
+	case common.ErrRoBNotSettled:
+		// not possible in current SEQ, settled tobnonce is updated along with the cert
+		s.respondError(w, http.StatusTooEarly, fmt.Sprintf("current cert is not yet settled on SEQ: %s", err.Error()))
+		return
+	case common.ErrCurRoBCertNotExists:
+		s.respondError(w, http.StatusTooEarly, fmt.Sprintf("current cert is not yet uploaded to SEQ: %s", err.Error()))
+		return
+	case nil:
+		if rollupBlockCerts == nil {
+			log.Debug("block related certs not found on SEQ, this block should be not managed by Nodekit")
+			s.respondError(w, http.StatusNoContent, "rollup block not managed by NodeKit")
+			return
+		}
+	default:
 		s.respondError(w, http.StatusInternalServerError, fmt.Sprintf("unable to fetch related certs: %s", err.Error()))
 		return
 	}
@@ -422,4 +495,16 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 	getPayloadResp := new(common.GetPayloadResponse)
 	getPayloadResp.Transactions = payloadTxs
 	s.respondOK(w, getPayloadResp)
+}
+
+func (s *SidecarService) heightManagedByNodekit(height uint64) bool {
+	s.l.RLock()
+	defer s.l.RUnlock()
+
+	if s.registrationHeight == 0 {
+		return false
+	}
+
+	// [registrationHeight, lastSeenHeight+1], in case arcadia is down and there are txs in some ToBs to fetch from
+	return height >= s.registrationHeight && height <= s.latestHeight+1
 }
