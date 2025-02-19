@@ -450,6 +450,9 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 			now := time.Now()
 			s.arcadiaDownTime = &now
 			log.WithField("now", now).Info("arcadia down, setting arcadia down time to now")
+			s.respondError(w, http.StatusTooEarly, "arcadia down")
+			s.l.Unlock()
+			return
 		} else {
 			if time.Since(*s.arcadiaDownTime) > common.TxInclusionGracePeriod {
 				force = true

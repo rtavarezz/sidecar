@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -55,6 +56,7 @@ func newTestBackend(t *testing.T) *testBackend {
 	mockDACli := mda.NewMockIDAClient(t)
 
 	mockSeqCli.EXPECT().RollupRegistrationInfo(mock.Anything).Return(nil, nil).Once()
+	mockArcadiaCli.EXPECT().Ping().Return(nil).Once()
 
 	opts := SidecarServiceOpts{
 		Log:           testLog,
@@ -266,68 +268,96 @@ func TestGetPayload(t *testing.T) {
 }
 
 func TestGetPayloadFromDA(t *testing.T) {
-	backend := newTestBackend(t)
-	rollupChainID := big.NewInt(45200)
-	rollupChainIDStr := hexutil.EncodeBig(rollupChainID)
-	rollupHeight := uint64(102)
+	t.Run("test height within the managed range", func(t *testing.T) {
+		backend := newTestBackend(t)
+		backend.boost.registrationHeight = uint64(90)
+		backend.boost.latestHeight = uint64(110)
 
-	prevRoBTobNonce := uint64(1)
-	curRoBToBNonce := uint64(4)
+		rollupChainID := big.NewInt(45200)
+		rollupChainIDStr := hexutil.EncodeBig(rollupChainID)
+		rollupHeight := uint64(102)
 
-	newBlobInfo := func(blobID []byte) []byte {
-		blob := &da.BlobInfo{
-			BlobID: []da.DACertificate{da.DACertificate(blobID)},
+		prevRoBTobNonce := uint64(1)
+		curRoBToBNonce := uint64(4)
+
+		newBlobInfo := func(blobID []byte) []byte {
+			blob := &da.BlobInfo{
+				BlobID: []da.DACertificate{da.DACertificate(blobID)},
+			}
+			raw, err := json.Marshal(blob)
+			require.NoError(t, err)
+			return raw
 		}
-		raw, err := json.Marshal(blob)
-		require.NoError(t, err)
-		return raw
-	}
 
-	certInfo := common.RollupBlockCertInfo{
-		RoBCert: &types.DACertInfo{
-			DAType:      da.CelestiaDA,
+		certInfo := common.RollupBlockCertInfo{
+			RoBCert: &types.DACertInfo{
+				DAType:      da.CelestiaDA,
+				ChainID:     rollupChainIDStr,
+				BlockNumber: rollupHeight,
+				ToBNonce:    curRoBToBNonce,
+				Cert:        newBlobInfo([]byte("rob-blob-id")),
+			},
+			ToBCerts: func() []*types.DACertInfo {
+				certs := make([]*types.DACertInfo, 0)
+				for nonce := prevRoBTobNonce; nonce <= curRoBToBNonce; nonce++ {
+					cert := types.DACertInfo{
+						DAType:      da.CelestiaDA,
+						ChainID:     "tob",
+						BlockNumber: nonce,
+						ToBNonce:    nonce,
+						Cert:        newBlobInfo([]byte(fmt.Sprintf("tob-blob-id-%d", nonce))),
+					}
+					certs = append(certs, &cert)
+				}
+				return certs
+			}(),
+		}
+		mockPayloadTxs := []hexutil.Bytes{
+			[]byte("tx1"),
+			[]byte("tx2"),
+			[]byte("tx3"),
+		}
+		backend.mockSeq.EXPECT().GetRollupBlockCerts(mock.Anything, rollupChainIDStr, rollupHeight, false).Return(&certInfo, nil)
+		backend.mockDACli.EXPECT().GetPayloadByCerts(mock.Anything, &certInfo).Return(mockPayloadTxs, nil)
+		backend.mockArcadiaCli.EXPECT().Ping().Return(nil)
+
+		getPayloadReq := arcadia.GetPayloadRequest{
 			ChainID:     rollupChainIDStr,
 			BlockNumber: rollupHeight,
-			ToBNonce:    curRoBToBNonce,
-			Cert:        newBlobInfo([]byte("rob-blob-id")),
-		},
-		ToBCerts: func() []*types.DACertInfo {
-			certs := make([]*types.DACertInfo, 0)
-			for nonce := prevRoBTobNonce; nonce <= curRoBToBNonce; nonce++ {
-				cert := types.DACertInfo{
-					DAType:      da.CelestiaDA,
-					ChainID:     "tob",
-					BlockNumber: nonce,
-					ToBNonce:    nonce,
-					Cert:        newBlobInfo([]byte(fmt.Sprintf("tob-blob-id-%d", nonce))),
-				}
-				certs = append(certs, &cert)
-			}
-			return certs
-		}(),
-	}
-	mockPayloadTxs := []hexutil.Bytes{
-		[]byte("tx1"),
-		[]byte("tx2"),
-		[]byte("tx3"),
-	}
-	backend.mockSeq.EXPECT().GetRollupBlockCerts(mock.Anything, rollupChainIDStr, rollupHeight, false).Return(&certInfo, nil)
-	backend.mockDACli.EXPECT().GetPayloadByCerts(mock.Anything, &certInfo).Return(mockPayloadTxs, nil)
+		}
+		rr := backend.request(t, http.MethodPost, pathGetPayloadDA, getPayloadReq)
+		rrBody, err := io.ReadAll(rr.Body)
+		require.NoError(t, err)
+		t.Logf("rrBody: %s\n", rrBody)
+		require.Equal(t, http.StatusOK, rr.Code)
 
-	getPayloadReq := arcadia.GetPayloadRequest{
-		ChainID:     rollupChainIDStr,
-		BlockNumber: rollupHeight,
-	}
-	rr := backend.request(t, http.MethodPost, pathGetPayloadDA, getPayloadReq)
-	rrBody, err := io.ReadAll(rr.Body)
-	require.NoError(t, err)
-	t.Logf("rrBody: %s\n", rrBody)
-	require.Equal(t, http.StatusOK, rr.Code)
+		payloadResp := new(arcadia.GetPayloadResponse)
+		err = json.Unmarshal(rrBody, payloadResp)
+		require.NoError(t, err)
+		require.Equal(t, mockPayloadTxs, payloadResp.Transactions)
+	})
 
-	payloadResp := new(arcadia.GetPayloadResponse)
-	err = json.Unmarshal(rrBody, payloadResp)
-	require.NoError(t, err)
-	require.Equal(t, mockPayloadTxs, payloadResp.Transactions)
+	t.Run("test with arcadia is down", func(t *testing.T) {
+		backend := newTestBackend(t)
+		backend.boost.registrationHeight = uint64(90)
+		backend.boost.latestHeight = uint64(110)
+
+		rollupChainID := big.NewInt(45200)
+		rollupChainIDStr := hexutil.EncodeBig(rollupChainID)
+		rollupHeight := uint64(102)
+
+		backend.mockArcadiaCli.EXPECT().Ping().Return(errors.New("arcadia is down"))
+
+		getPayloadReq := arcadia.GetPayloadRequest{
+			ChainID:     rollupChainIDStr,
+			BlockNumber: rollupHeight,
+		}
+		rr := backend.request(t, http.MethodPost, pathGetPayloadDA, getPayloadReq)
+		rrBody, err := io.ReadAll(rr.Body)
+		require.NoError(t, err)
+		t.Logf("rrBody: %s\n", rrBody)
+		require.Equal(t, http.StatusTooEarly, rr.Code)
+	})
 }
 
 func managerSign(t *testing.T, sk *bls.SecretKey, payload any) *bls.Signature {
