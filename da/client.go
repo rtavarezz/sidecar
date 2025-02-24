@@ -61,6 +61,10 @@ func (da *DAClient) GetPayloadByCerts(ctx context.Context, certInfo *common.Roll
 	blobIDs := make([][]byte, 0, len(certInfo.ToBCerts)+1)
 	// put ToB txs blob in the front
 	for _, cert := range certInfo.ToBCerts {
+		if cert.IsPlaceHolder {
+			continue
+		}
+
 		blobInfo := new(BlobInfo)
 		if err := json.Unmarshal(cert.Cert, blobInfo); err != nil {
 			return nil, err
@@ -69,7 +73,7 @@ func (da *DAClient) GetPayloadByCerts(ctx context.Context, certInfo *common.Roll
 	}
 
 	// RoB blob at the tail
-	if certInfo.RoBCert != nil {
+	if certInfo.RoBCert != nil && !certInfo.RoBCert.IsPlaceHolder {
 		blobInfo := new(BlobInfo)
 		if err := json.Unmarshal(certInfo.RoBCert.Cert, blobInfo); err != nil {
 			return nil, err
@@ -77,27 +81,29 @@ func (da *DAClient) GetPayloadByCerts(ctx context.Context, certInfo *common.Roll
 		blobIDs = append(blobIDs, blobInfo.BlobID...)
 	}
 
-	rawChunkMsgs, err := da.cli.Get(ctx, blobIDs, da.blobNamespace)
-	if err != nil {
-		return nil, err
-	}
-	for _, rawMsg := range rawChunkMsgs {
-		chunkMsg := new(common.ArcadiaToSEQChunkMessage)
-		if err := json.Unmarshal(rawMsg, chunkMsg); err != nil {
+	if len(blobIDs) != 0 {
+		rawChunkMsgs, err := da.cli.Get(ctx, blobIDs, da.blobNamespace)
+		if err != nil {
 			return nil, err
 		}
-		if err := chunkMsg.Reconstruct(da.seqParser); err != nil {
-			return nil, err
-		}
+		for _, rawMsg := range rawChunkMsgs {
+			chunkMsg := new(common.ArcadiaToSEQChunkMessage)
+			if err := json.Unmarshal(rawMsg, chunkMsg); err != nil {
+				return nil, err
+			}
+			if err := chunkMsg.Reconstruct(da.seqParser); err != nil {
+				return nil, err
+			}
 
-		chunkTxs := chunkMsg.Chunk.Txs()
-		if txs, ok := chunkTxs[da.rollupChainID]; ok {
-			for _, tx := range txs {
-				otx, err := tx.MarshalBinary()
-				if err != nil {
-					return nil, err
+			chunkTxs := chunkMsg.Chunk.Txs()
+			if txs, ok := chunkTxs[da.rollupChainID]; ok {
+				for _, tx := range txs {
+					otx, err := tx.MarshalBinary()
+					if err != nil {
+						return nil, err
+					}
+					ret = append(ret, otx)
 				}
-				ret = append(ret, otx)
 			}
 		}
 	}

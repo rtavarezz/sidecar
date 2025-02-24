@@ -443,7 +443,7 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 	// the intuition of this is, we "sleep" a grace period letting txs from Arcadia in SEQ mempool to be included
 	force := false
 	s.l.Lock()
-	if s.arcadiaClient.Ping() == nil {
+	if s.arcadiaDownTime == nil && s.arcadiaClient.Ping() == nil {
 		s.arcadiaDownTime = nil
 	} else {
 		if s.arcadiaDownTime == nil {
@@ -458,6 +458,10 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 				force = true
 				log.Info("SEQ tx grace period passed, forcing certs querying")
 			} else {
+				log.WithFields(logrus.Fields{
+					"now":           time.Now(),
+					"arcadiaDownAt": *s.arcadiaDownTime,
+				}).Debug("arcadia down, in grace period of waiting txs to land on SEQ")
 				s.respondError(w, http.StatusTooEarly, fmt.Sprintf("in grace period of waiting txs from Arcadia land on SEQ: %s", err.Error()))
 				s.l.Unlock()
 				return
@@ -472,10 +476,12 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 	rollupBlockCerts, err := s.seq.GetRollupBlockCerts(ctx, getPayloadReq.ChainID, getPayloadReq.BlockNumber, force)
 	switch err {
 	case common.ErrRoBNotSettled:
+		log.WithError(err).Debug("rob is not settled on SEQ")
 		// not possible in current SEQ, settled tobnonce is updated along with the cert
 		s.respondError(w, http.StatusTooEarly, fmt.Sprintf("current cert is not yet settled on SEQ: %s", err.Error()))
 		return
 	case common.ErrCurRoBCertNotExists:
+		log.WithError(err).Debug("cert not yet uploaded to SEQ")
 		s.respondError(w, http.StatusTooEarly, fmt.Sprintf("current cert is not yet uploaded to SEQ: %s", err.Error()))
 		return
 	case nil:
@@ -485,12 +491,14 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 			return
 		}
 	default:
+		log.Debug("unable to fetch related certs")
 		s.respondError(w, http.StatusInternalServerError, fmt.Sprintf("unable to fetch related certs: %s", err.Error()))
 		return
 	}
 
 	payloadTxs, err := s.da.GetPayloadByCerts(ctx, rollupBlockCerts)
 	if err != nil {
+		log.Debug("unable to fetch payload from DA")
 		s.respondError(w, http.StatusInternalServerError, fmt.Sprintf("unable to fetch payload from DA: %s", err.Error()))
 		return
 	}
