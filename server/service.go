@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -70,6 +71,7 @@ type SidecarService struct {
 	optOutEpoch       uint64
 
 	arcadiaDownTime *time.Time
+	arcadiaDown     atomic.Bool
 
 	da            da.IDAClient
 	seq           ISeqClient
@@ -333,6 +335,14 @@ func (s *SidecarService) handleGetPayload(w http.ResponseWriter, req *http.Reque
 		return
 	}
 
+	// if aradia is down, fallback to local prodution
+	if s.arcadiaDown.Load() {
+		err := errors.New("arcadia is down, falling back to local production")
+		s.log.Debug(err.Error())
+		s.respondError(w, http.StatusTooEarly, err.Error())
+		return
+	}
+
 	payload, err := io.ReadAll(req.Body)
 	if err != nil {
 		s.respondError(w, http.StatusBadRequest, err.Error())
@@ -449,6 +459,7 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 		if s.arcadiaDownTime == nil {
 			now := time.Now()
 			s.arcadiaDownTime = &now
+			s.arcadiaDown.Store(true)
 			log.WithField("now", now).Info("arcadia down, setting arcadia down time to now")
 			s.respondError(w, http.StatusTooEarly, "arcadia down")
 			s.l.Unlock()
@@ -491,14 +502,14 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 			return
 		}
 	default:
-		log.Debug("unable to fetch related certs")
+		log.WithError(err).Debug("unable to fetch related certs")
 		s.respondError(w, http.StatusInternalServerError, fmt.Sprintf("unable to fetch related certs: %s", err.Error()))
 		return
 	}
 
 	payloadTxs, err := s.da.GetPayloadByCerts(ctx, rollupBlockCerts)
 	if err != nil {
-		log.Debug("unable to fetch payload from DA")
+		log.WithError(err).Debug("unable to fetch payload from DA")
 		s.respondError(w, http.StatusInternalServerError, fmt.Sprintf("unable to fetch payload from DA: %s", err.Error()))
 		return
 	}

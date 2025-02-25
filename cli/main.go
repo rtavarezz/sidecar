@@ -109,7 +109,10 @@ func Main() {
 		log.WithError(err).Fatal("unable to create arcadia client")
 	}
 
-	celestiaNamespace := []byte(*celestiaNamespace)
+	celestiaNamespace, err := da.ConstructCelestiaNamespace([]byte(*celestiaNamespace))
+	if err != nil {
+		log.WithError(err).Fatal("unable to construct celestia namespace")
+	}
 	celestiaDA, err := da.NewCelestiaDA(&da.CelestiaConfig{
 		NamespaceID: celestiaNamespace,
 		RPCAddr:     *celestiaRPCAddr,
