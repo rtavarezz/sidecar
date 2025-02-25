@@ -21,7 +21,7 @@ var (
 	ErrCannotFetchEpochLowestToBNonce = errors.New("cannot fetch epoch lowest tob nonce")
 	ErrCannotFetchToBCert             = errors.New("cannot fetch tob cert at nonce")
 	ErrRoBNotSettled                  = errors.New("rob not settled")
-	ErrCurRoBCertNotExists            = errors.New("current rob cert not exists ")
+	ErrCurRoBCertNotExists            = errors.New("current rob cert not exists")
 
 	MaxDerivationRetryDuration    = 5 * time.Minute
 	TxInclusionGracePeriod        = 1 * time.Minute

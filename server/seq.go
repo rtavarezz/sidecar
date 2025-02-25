@@ -330,7 +330,7 @@ func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, hei
 	}
 
 	// GetCertByChainInfo will return nil if chunkID related to the chainID & height is not found in db
-	prevCert, err := s.srpc.GetCertByChainInfo(ctx, chainID, height)
+	prevCert, err := s.srpc.GetCertByChainInfo(ctx, chainID, height-1)
 	if err != nil {
 		// some http error or db error on SEQ
 		return nil, err

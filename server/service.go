@@ -16,6 +16,8 @@ import (
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 
+	"github.com/AnomalyFi/hypersdk/codec"
+	"github.com/AnomalyFi/nodekit-seq/actions"
 	"github.com/AnomalyFi/sidecar/arcadia"
 	"github.com/AnomalyFi/sidecar/common"
 	"github.com/AnomalyFi/sidecar/config"
@@ -66,7 +68,7 @@ type SidecarService struct {
 	registrationHeight uint64
 	latestHeight       uint64
 
-	// TODO: the reboot situation is not implemented, should add later when we finishing up with e2e tests
+	// TODO: the reboot situation is not implemented, should track the NodeKit managed ranges on SEQ
 	registrationEpoch uint64
 	optOutEpoch       uint64
 
@@ -335,20 +337,12 @@ func (s *SidecarService) handleGetPayload(w http.ResponseWriter, req *http.Reque
 		return
 	}
 
-	// if aradia is down, fallback to local prodution
-	if s.arcadiaDown.Load() {
-		err := errors.New("arcadia is down, falling back to local production")
-		s.log.Debug(err.Error())
-		s.respondError(w, http.StatusTooEarly, err.Error())
-		return
-	}
-
 	payload, err := io.ReadAll(req.Body)
 	if err != nil {
 		s.respondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	getPayloadReq := new(arcadia.GetPayloadRequest)
+	getPayloadReq := new(common.GetPayloadRequest)
 	if err := json.Unmarshal(payload, getPayloadReq); err != nil {
 		s.respondError(w, http.StatusBadRequest, ErrUnableToMarshalPayload.Error())
 		return
@@ -358,9 +352,32 @@ func (s *SidecarService) handleGetPayload(w http.ResponseWriter, req *http.Reque
 		"blockNumber": getPayloadReq.BlockNumber,
 	})
 
+	// if aradia is down, fallback to local prodution
+	if s.arcadiaDown.Load() {
+		// payload may still managed by NodeKit, try fetching from DA
+		if getPayloadReq.BlockNumber == s.latestHeight+1 {
+			payloadTxsDA, err := s.getPayloadFromDA(context.TODO(), getPayloadReq, true)
+			if err == nil {
+				s.log.Debug("found payload txs on DA, delivering")
+				s.respondOK(w, &arcadia.GetPayloadResponse{
+					Transactions: payloadTxsDA,
+				})
+				return
+			}
+		}
+
+		err = errors.New("arcadia is down, falling back to local production")
+		s.log.Debug(err.Error())
+		s.respondError(w, http.StatusTooEarly, err.Error())
+		return
+	}
+
 	sig, _ := utils.GetSignatureFromContext(req.Context())
 
-	getPayloadResp, err := s.arcadiaClient.GetPayload(getPayloadReq, sig)
+	getPayloadResp, err := s.arcadiaClient.GetPayload(&arcadia.GetPayloadRequest{
+		ChainID:     getPayloadReq.ChainID,
+		BlockNumber: getPayloadReq.BlockNumber,
+	}, sig)
 	if err != nil {
 		s.log.WithError(err).Warn("unable to get payload")
 		s.respondError(w, http.StatusBadRequest, ErrUnableToGetPayload.Error())
@@ -436,10 +453,12 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 		s.respondError(w, http.StatusBadRequest, ErrUnableToMarshalPayload.Error())
 		return
 	}
+	// override chainID
+	getPayloadReq.ChainID = s.chainID
 
 	log := s.log.WithFields(logrus.Fields{
 		"method":  "handleGetPayloadFromDA",
-		"chainID": getPayloadReq.ChainID,
+		"chainID": s.chainID,
 		"height":  getPayloadReq.BlockNumber,
 	})
 	log.Debug("receiving GetPayloadDA call")
@@ -463,6 +482,26 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 			log.WithField("now", now).Info("arcadia down, setting arcadia down time to now")
 			s.respondError(w, http.StatusTooEarly, "arcadia down")
 			s.l.Unlock()
+
+			// send optout tx to SEQ
+			go func() {
+				_, epoch, err := s.seq.OptOutRollup(context.TODO(), &common.RollupRegistration{
+					FeeReceipient:   codec.EmptyAddress,
+					SequencerPubkey: []byte("annihilated"),
+					Namespace:       actions.DefaultNMTNamespace,
+				})
+				for err != nil {
+					_, epoch, err = s.seq.OptOutRollup(context.TODO(), &common.RollupRegistration{
+						FeeReceipient:   codec.EmptyAddress,
+						SequencerPubkey: []byte("annihilated"),
+						Namespace:       actions.DefaultNMTNamespace,
+					})
+				}
+
+				s.l.Lock()
+				defer s.l.Unlock()
+				s.optOutEpoch = epoch
+			}()
 			return
 		} else {
 			if time.Since(*s.arcadiaDownTime) > common.TxInclusionGracePeriod {
@@ -484,32 +523,10 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 	ctx := context.Background()
 	ctx, cancel := context.WithTimeout(ctx, common.PayloadDAConstructionDuration)
 	defer cancel()
-	rollupBlockCerts, err := s.seq.GetRollupBlockCerts(ctx, getPayloadReq.ChainID, getPayloadReq.BlockNumber, force)
-	switch err {
-	case common.ErrRoBNotSettled:
-		log.WithError(err).Debug("rob is not settled on SEQ")
-		// not possible in current SEQ, settled tobnonce is updated along with the cert
-		s.respondError(w, http.StatusTooEarly, fmt.Sprintf("current cert is not yet settled on SEQ: %s", err.Error()))
-		return
-	case common.ErrCurRoBCertNotExists:
-		log.WithError(err).Debug("cert not yet uploaded to SEQ")
-		s.respondError(w, http.StatusTooEarly, fmt.Sprintf("current cert is not yet uploaded to SEQ: %s", err.Error()))
-		return
-	case nil:
-		if rollupBlockCerts == nil {
-			log.Debug("block related certs not found on SEQ, this block should be not managed by Nodekit")
-			s.respondError(w, http.StatusNoContent, "rollup block not managed by NodeKit")
-			return
-		}
-	default:
-		log.WithError(err).Debug("unable to fetch related certs")
-		s.respondError(w, http.StatusInternalServerError, fmt.Sprintf("unable to fetch related certs: %s", err.Error()))
-		return
-	}
 
-	payloadTxs, err := s.da.GetPayloadByCerts(ctx, rollupBlockCerts)
+	payloadTxs, err := s.getPayloadFromDA(ctx, getPayloadReq, force)
 	if err != nil {
-		log.WithError(err).Debug("unable to fetch payload from DA")
+		log.WithError(err).Debug("unable to fetch payload")
 		s.respondError(w, http.StatusInternalServerError, fmt.Sprintf("unable to fetch payload from DA: %s", err.Error()))
 		return
 	}
