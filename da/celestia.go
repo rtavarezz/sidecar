@@ -22,6 +22,7 @@ func NewCelestiaDA(cfg *CelestiaConfig) (da.DA, error) {
 
 const LegacyNamespaceIDMaxLen = 10
 
+// ConstructCelestiaNamespace constructs a namespace from a namespace ID
 // See: https://github.com/celestiaorg/celestia-app/blob/main/docs/architecture/adr-014-versioned-namespaces.md
 // Namespace is constructed by Version | NamespaceID
 // where Version occupies 1 byte and NamespaceID occupies 28bytes

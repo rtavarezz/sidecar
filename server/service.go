@@ -330,7 +330,7 @@ func (s *SidecarService) handleGetPayload(w http.ResponseWriter, req *http.Reque
 
 	currentEpoch := s.seq.CurrentEpoch()
 	// check timing
-	if !registered || currentEpoch < regEpoch || (optOutEpoch != 0 && currentEpoch > optOutEpoch) {
+	if !s.arcadiaDown.Load() && (!registered || currentEpoch < regEpoch || (optOutEpoch != 0 && currentEpoch > optOutEpoch)) {
 		errMsg := fmt.Sprintf("rollup not registered(%t) or too early or exited, currentEpoch(%d), optOutEpoch(%d), regsiteredAt(%d)", registered, currentEpoch, optOutEpoch, regEpoch)
 		s.log.Debug(errMsg)
 		s.respondError(w, http.StatusTooEarly, errMsg)

@@ -61,7 +61,7 @@ func newTestBackend(t *testing.T) *testBackend {
 	opts := SidecarServiceOpts{
 		Log:           testLog,
 		ListenAddr:    "localhost:12345",
-		ChainID:       "0x96",
+		ChainID:       "0xb090",
 		ManagerPubkey: pk,
 
 		Mocking:       true,
@@ -208,63 +208,132 @@ func TestOptoutRollup(t *testing.T) {
 }
 
 func TestGetPayload(t *testing.T) {
-	testID := ids.GenerateTestID()
-	testFeeRecipient := codec.CreateAddress(auth.BLSID, testID)
+	t.Run("normal case", func(t *testing.T) {
+		testID := ids.GenerateTestID()
+		testFeeRecipient := codec.CreateAddress(auth.BLSID, testID)
 
-	_, seqPubkey, err := bls.GenerateNewKeypair()
-	require.NoError(t, err)
-	seqPubkeyBytes := seqPubkey.Bytes()
+		_, seqPubkey, err := bls.GenerateNewKeypair()
+		require.NoError(t, err)
+		seqPubkeyBytes := seqPubkey.Bytes()
 
-	chainID, err := hexutil.DecodeBig(testChainID)
-	require.NoError(t, err)
-	namespace := make([]byte, 8)
-	binary.LittleEndian.PutUint64(namespace, chainID.Uint64())
+		chainID, err := hexutil.DecodeBig(testChainID)
+		require.NoError(t, err)
+		namespace := make([]byte, 8)
+		binary.LittleEndian.PutUint64(namespace, chainID.Uint64())
 
-	// 1. try get payload without registration
-	backend := newTestBackend(t)
-	backend.mockSeq.EXPECT().CurrentEpoch().Once().Return(uint64(1))
-	getPayloadReq := arcadia.GetPayloadRequest{
-		ChainID:     testChainID,
-		BlockNumber: 100,
-	}
-	rr := backend.request(t, http.MethodPost, pathGetPayload, getPayloadReq)
-	require.Equal(t, http.StatusTooEarly, rr.Code)
+		// 1. try get payload without registration
+		backend := newTestBackend(t)
+		backend.mockSeq.EXPECT().CurrentEpoch().Once().Return(uint64(1))
+		getPayloadReq := arcadia.GetPayloadRequest{
+			ChainID:     testChainID,
+			BlockNumber: 100,
+		}
+		rr := backend.request(t, http.MethodPost, pathGetPayload, getPayloadReq)
+		require.Equal(t, http.StatusTooEarly, rr.Code)
 
-	// 2. first register
-	regReq := common.RollupRegistration{
-		FeeReceipient:   testFeeRecipient,
-		SequencerPubkey: seqPubkeyBytes[:],
-		Namespace:       namespace,
-	}
+		// 2. first register
+		regReq := common.RollupRegistration{
+			FeeReceipient:   testFeeRecipient,
+			SequencerPubkey: seqPubkeyBytes[:],
+			Namespace:       namespace,
+		}
 
-	testTxID := ids.GenerateTestID()
-	backend.mockSeq.EXPECT().RegisterRollup(mock.Anything, &regReq).Return(testTxID, uint64(10), nil)
+		testTxID := ids.GenerateTestID()
+		backend.mockSeq.EXPECT().RegisterRollup(mock.Anything, &regReq).Return(testTxID, uint64(10), nil)
 
-	rr1 := backend.request(t, http.MethodPost, pathRegisterRollup, regReq)
-	require.Equal(t, http.StatusOK, rr1.Code)
+		rr1 := backend.request(t, http.MethodPost, pathRegisterRollup, regReq)
+		require.Equal(t, http.StatusOK, rr1.Code)
 
-	regResp := new(common.RollupRegistrationResponse)
-	err = json.NewDecoder(rr1.Body).Decode(regResp)
-	require.NoError(t, err)
-	require.Equal(t, uint64(10), regResp.Epoch)
-	require.Equal(t, testTxID, regResp.TxID)
+		regResp := new(common.RollupRegistrationResponse)
+		err = json.NewDecoder(rr1.Body).Decode(regResp)
+		require.NoError(t, err)
+		require.Equal(t, uint64(10), regResp.Epoch)
+		require.Equal(t, testTxID, regResp.TxID)
 
-	// 3. registered then get payload
-	getPayloadReq1 := arcadia.GetPayloadRequest{
-		ChainID:     testChainID,
-		BlockNumber: 100,
-	}
-	backend.mockSeq.EXPECT().CurrentEpoch().Once().Return(uint64(10))
-	backend.mockArcadiaCli.EXPECT().GetPayload(&getPayloadReq1, mock.Anything).Return(&arcadia.GetPayloadResponse{
-		Transactions: nil,
-	}, nil)
-	rr2 := backend.request(t, http.MethodPost, pathGetPayload, getPayloadReq1)
-	require.Equal(t, http.StatusOK, rr2.Code)
+		// 3. registered then get payload
+		getPayloadReq1 := arcadia.GetPayloadRequest{
+			ChainID:     testChainID,
+			BlockNumber: 100,
+		}
+		backend.mockSeq.EXPECT().CurrentEpoch().Once().Return(uint64(10))
+		backend.mockArcadiaCli.EXPECT().GetPayload(&getPayloadReq1, mock.Anything).Return(&arcadia.GetPayloadResponse{
+			Transactions: nil,
+		}, nil)
+		rr2 := backend.request(t, http.MethodPost, pathGetPayload, getPayloadReq1)
+		require.Equal(t, http.StatusOK, rr2.Code)
 
-	payloadResp := new(arcadia.GetPayloadResponse)
-	err = json.NewDecoder(rr2.Body).Decode(payloadResp)
-	require.NoError(t, err)
-	require.Equal(t, []hexutil.Bytes(nil), payloadResp.Transactions)
+		payloadResp := new(arcadia.GetPayloadResponse)
+		err = json.NewDecoder(rr2.Body).Decode(payloadResp)
+		require.NoError(t, err)
+		require.Equal(t, []hexutil.Bytes(nil), payloadResp.Transactions)
+	})
+
+	t.Run("test when arcadia is down, payload is on DA and the height is lastSeenHeight+1", func(t *testing.T) {
+		backend := newTestBackend(t)
+		backend.boost.registrationEpoch = uint64(1)
+		backend.boost.optOutEpoch = uint64(20)
+		backend.boost.registrationHeight = uint64(90)
+		backend.boost.latestHeight = uint64(110)
+		backend.boost.arcadiaDown.Store(true)
+
+		rollupChainID := big.NewInt(45200)
+		rollupChainIDStr := hexutil.EncodeBig(rollupChainID)
+		rollupHeight := uint64(111)
+
+		mockRollupCerts := &common.RollupBlockCertInfo{
+			RoBCert: &types.DACertInfo{},
+		}
+		mockEthTxs := []hexutil.Bytes{
+			[]byte("test-tx1"),
+		}
+		backend.mockArcadiaCli.EXPECT().Ping().Return(errors.New("arcadia is down"))
+		backend.mockSeq.EXPECT().GetRollupBlockCerts(mock.Anything, rollupChainIDStr, rollupHeight, true).Return(mockRollupCerts, nil)
+		// when arcadia is down, we don't need to check epoch info but only the rollup height
+		backend.mockSeq.EXPECT().CurrentEpoch().Return(uint64(22))
+		backend.mockDACli.EXPECT().GetPayloadByCerts(mock.Anything, mockRollupCerts).Return(mockEthTxs, nil)
+
+		getPayloadReq := common.GetPayloadRequest{
+			ChainID:     rollupChainIDStr,
+			BlockNumber: rollupHeight,
+		}
+		rr := backend.request(t, http.MethodPost, pathGetPayload, getPayloadReq)
+		rrBody, err := io.ReadAll(rr.Body)
+		require.NoError(t, err)
+		t.Logf("rrBody: %s\n", rrBody)
+		require.Equal(t, http.StatusOK, rr.Code)
+		getPayloadResp := new(common.GetPayloadResponse)
+		err = json.Unmarshal(rrBody, getPayloadResp)
+		require.NoError(t, err)
+		require.Equal(t, mockEthTxs, getPayloadResp.Transactions)
+	})
+
+	t.Run("test when arcadia is down, payload is not on DA and the height is lastSeenHeight+1", func(t *testing.T) {
+		backend := newTestBackend(t)
+		backend.boost.registrationEpoch = uint64(1)
+		backend.boost.optOutEpoch = uint64(20)
+		backend.boost.registrationHeight = uint64(90)
+		backend.boost.latestHeight = uint64(110)
+		backend.boost.arcadiaDown.Store(true)
+
+		rollupChainID := big.NewInt(45200)
+		rollupChainIDStr := hexutil.EncodeBig(rollupChainID)
+		rollupHeight := uint64(111)
+
+		backend.mockArcadiaCli.EXPECT().Ping().Return(errors.New("arcadia is down"))
+		backend.mockSeq.EXPECT().GetRollupBlockCerts(mock.Anything, rollupChainIDStr, rollupHeight, true).Return(nil, nil)
+		// when arcadia is down, we don't need to check epoch info but only the rollup height
+		backend.mockSeq.EXPECT().CurrentEpoch().Return(uint64(22))
+
+		getPayloadReq := common.GetPayloadRequest{
+			ChainID:     rollupChainIDStr,
+			BlockNumber: rollupHeight,
+		}
+		rr := backend.request(t, http.MethodPost, pathGetPayload, getPayloadReq)
+		rrBody, err := io.ReadAll(rr.Body)
+		require.NoError(t, err)
+		t.Logf("rrBody: %s\n", rrBody)
+		require.Equal(t, http.StatusTooEarly, rr.Code)
+	})
 }
 
 func TestGetPayloadFromDA(t *testing.T) {
@@ -347,6 +416,7 @@ func TestGetPayloadFromDA(t *testing.T) {
 		rollupHeight := uint64(102)
 
 		backend.mockArcadiaCli.EXPECT().Ping().Return(errors.New("arcadia is down"))
+		backend.mockSeq.EXPECT().OptOutRollup(mock.Anything, mock.Anything).Return(ids.Empty, uint64(100), nil).Maybe()
 
 		getPayloadReq := arcadia.GetPayloadRequest{
 			ChainID:     rollupChainIDStr,
@@ -358,6 +428,7 @@ func TestGetPayloadFromDA(t *testing.T) {
 		t.Logf("rrBody: %s\n", rrBody)
 		require.Equal(t, http.StatusTooEarly, rr.Code)
 	})
+
 }
 
 func managerSign(t *testing.T, sk *bls.SecretKey, payload any) *bls.Signature {

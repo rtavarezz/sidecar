@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/AnomalyFi/sidecar/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -25,7 +26,7 @@ func (s *SidecarService) getPayloadFromDA(ctx context.Context, getPayloadReq *co
 	case nil:
 		if rollupBlockCerts == nil {
 			log.Debug("block related certs not found on SEQ, this block should be not managed by Nodekit")
-			return nil, nil
+			return nil, fmt.Errorf("cert is nil, not managed by NodeKit")
 		}
 	default:
 		log.WithError(err).Debug("unable to fetch related certs")
