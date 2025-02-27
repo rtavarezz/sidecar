@@ -490,7 +490,16 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 					SequencerPubkey: []byte("annihilated"),
 					Namespace:       actions.DefaultNMTNamespace,
 				})
+				s.log.Debug("opting out rollup as arcadia failure")
+				retry := 0
 				for err != nil {
+					if retry > 10 {
+						s.log.Debug("retried opting out %d times, all failed, exiting", retry)
+						return
+					}
+
+					retry++
+					s.log.Debugf("opting out rollup as arcadia failure, retry: %d", retry)
 					_, epoch, err = s.seq.OptOutRollup(context.TODO(), &common.RollupRegistration{
 						FeeReceipient:   codec.EmptyAddress,
 						SequencerPubkey: []byte("annihilated"),

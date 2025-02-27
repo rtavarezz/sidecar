@@ -303,6 +303,12 @@ func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.Rollu
 }
 
 func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, height uint64, force bool) (*common.RollupBlockCertInfo, error) {
+	log := s.logger.WithFields(logrus.Fields{
+		"chainID": chainID,
+		"height":  height,
+		"force":   force,
+	})
+
 	highestSettledToBNonce, err := s.srpc.GetHighestSettledToBNonce(ctx)
 	if err != nil {
 		return nil, err
@@ -321,7 +327,7 @@ func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, hei
 		for nonce := startToBNonce; nonce <= endToBNonce; nonce++ {
 			tobCert, err := s.srpc.GetCertByChainInfo(ctx, seqtypes.ToBChainID, nonce)
 			if err != nil {
-				return nil, fmt.Errorf("unable to fetch tob cert: %w", err)
+				return nil, fmt.Errorf("unable to fetch tob cert at nonce %d: %w", nonce, err)
 			}
 
 			tobCerts = append(tobCerts, tobCert)
@@ -332,11 +338,13 @@ func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, hei
 	// GetCertByChainInfo will return nil if chunkID related to the chainID & height is not found in db
 	prevCert, err := s.srpc.GetCertByChainInfo(ctx, chainID, height-1)
 	if err != nil {
-		// some http error or db error on SEQ
+		// must be db error or faulty node since if coressponding cert not exists, it should return nil instead of error
+		log.WithError(err).Debug("error getting prev RoB cert")
 		return nil, err
 	}
 	curCert, err := s.srpc.GetCertByChainInfo(ctx, chainID, height)
 	if err != nil {
+		log.WithError(err).Debug("error getting current RoB cert")
 		return nil, err
 	}
 
@@ -368,6 +376,10 @@ func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, hei
 
 	// case: both robs exist
 	if curCert.ToBNonce > highestSettledToBNonce {
+		log.WithFields(logrus.Fields{
+			"robToBNonce":            curCert.ToBNonce,
+			"highestSettledToBNonce": highestSettledToBNonce,
+		}).Debug("rob cert nonce higher than settled")
 		return nil, common.ErrRoBNotSettled
 	}
 
