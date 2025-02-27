@@ -494,7 +494,7 @@ func (s *SidecarService) handleGetPayloadFromDA(w http.ResponseWriter, req *http
 				retry := 0
 				for err != nil {
 					if retry > 10 {
-						s.log.Debug("retried opting out %d times, all failed, exiting", retry)
+						s.log.Debugf("retried opting out %d times, all failed, exiting", retry)
 						return
 					}
 
