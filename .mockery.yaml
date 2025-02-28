@@ -20,3 +20,13 @@ packages:
                 config:
                   dir: arcadia/mocks
                   outpkg: mocks
+    github.com/AnomalyFi/sidecar/da:
+        # place your package-specific config here
+        config:
+        interfaces:
+            # select the interfaces you want mocked
+            IDAClient:
+                # Modify package-level config for this specific interface (if applicable)
+                config:
+                  dir: da/mocks
+                  outpkg: mocks

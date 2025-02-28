@@ -17,6 +17,7 @@ import (
 	"github.com/AnomalyFi/nodekit-seq/actions"
 	"github.com/AnomalyFi/nodekit-seq/auth"
 	srpc "github.com/AnomalyFi/nodekit-seq/rpc"
+	seqtypes "github.com/AnomalyFi/nodekit-seq/types"
 	"github.com/AnomalyFi/sidecar/common"
 	"github.com/ava-labs/avalanchego/ids"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -27,8 +28,10 @@ type ISeqClient interface {
 	RegisterRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error)
 	OptOutRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error)
 	RollupRegistrationInfo(ctx context.Context) (*hactions.RollupInfo, error)
+	GetRollupBlockCerts(ctx context.Context, chainID string, height uint64, force bool) (*common.RollupBlockCertInfo, error)
 	CurrentEpoch() uint64
 	Pubkey() []byte
+	Parser() chain.Parser
 }
 
 var _ ISeqClient = (*SeqClient)(nil)
@@ -299,6 +302,98 @@ func (s *SeqClient) OptOutRollup(ctx context.Context, registration *common.Rollu
 	return txID, entranceEpoch, err
 }
 
+func (s *SeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, height uint64, force bool) (*common.RollupBlockCertInfo, error) {
+	log := s.logger.WithFields(logrus.Fields{
+		"chainID": chainID,
+		"height":  height,
+		"force":   force,
+	})
+
+	highestSettledToBNonce, err := s.srpc.GetHighestSettledToBNonce(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	startToBNonce := func(pCert *seqtypes.DACertInfo, cCert *seqtypes.DACertInfo) uint64 {
+		if pCert == nil {
+			return highestSettledToBNonce
+		} else {
+			return pCert.ToBNonce + 1
+		}
+	}
+
+	collectToBCertsInRange := func(startToBNonce, endToBNonce uint64) ([]*seqtypes.DACertInfo, error) {
+		tobCerts := make([]*seqtypes.DACertInfo, 0, endToBNonce-startToBNonce+1)
+		for nonce := startToBNonce; nonce <= endToBNonce; nonce++ {
+			tobCert, err := s.srpc.GetCertByChainInfo(ctx, seqtypes.ToBChainID, nonce)
+			if err != nil {
+				return nil, fmt.Errorf("unable to fetch tob cert at nonce %d: %w", nonce, err)
+			}
+
+			tobCerts = append(tobCerts, tobCert)
+		}
+		return tobCerts, nil
+	}
+
+	// GetCertByChainInfo will return nil if chunkID related to the chainID & height is not found in db
+	prevCert, err := s.srpc.GetCertByChainInfo(ctx, chainID, height-1)
+	if err != nil {
+		// must be db error or faulty node since if coressponding cert not exists, it should return nil instead of error
+		log.WithError(err).Debug("error getting prev RoB cert")
+		return nil, err
+	}
+	curCert, err := s.srpc.GetCertByChainInfo(ctx, chainID, height)
+	if err != nil {
+		log.WithError(err).Debug("error getting current RoB cert")
+		return nil, err
+	}
+
+	// TODO: certain info about the managed block heights range should be managed on SEQ
+	// allow derivation pipeline to retry, when safe head is close to unsafe head
+	// tx to update the current rob cert may not yet included on SEQ
+	// as long as Arcadia is alive, we set force to be false
+	if curCert == nil && !force {
+		return nil, common.ErrCurRoBCertNotExists
+	}
+
+	// both certs are nil, not managed by SEQ
+	if prevCert == nil && curCert == nil {
+		return nil, nil
+	}
+
+	// case: current RoB not exists but prev RoB exists, deliver ToBs in between nonce [prevRoB.ToBNonce+1, highestSettledToBNonce]
+	if prevCert != nil && curCert == nil {
+		// current rob not exists, fetch all the certs of the tob chunks
+		tobCerts, err := collectToBCertsInRange(prevCert.ToBNonce+1, highestSettledToBNonce)
+		if err != nil {
+			return nil, err
+		}
+		return &common.RollupBlockCertInfo{
+			RoBCert:  nil,
+			ToBCerts: tobCerts,
+		}, nil
+	}
+
+	// case: both robs exist
+	if curCert.ToBNonce > highestSettledToBNonce {
+		log.WithFields(logrus.Fields{
+			"robToBNonce":            curCert.ToBNonce,
+			"highestSettledToBNonce": highestSettledToBNonce,
+		}).Debug("rob cert nonce higher than settled")
+		return nil, common.ErrRoBNotSettled
+	}
+
+	sNonce := startToBNonce(prevCert, curCert)
+	tobCerts, err := collectToBCertsInRange(sNonce, curCert.ToBNonce)
+	if err != nil {
+		return nil, err
+	}
+	return &common.RollupBlockCertInfo{
+		RoBCert:  curCert,
+		ToBCerts: tobCerts,
+	}, nil
+}
+
 func (s *SeqClient) Epoch() uint64 {
 	s.blockHeadL.RLock()
 	defer s.blockHeadL.RUnlock()
@@ -342,4 +437,8 @@ listenTx:
 	}
 
 	return tx.ID(), res, nil
+}
+
+func (s *SeqClient) Parser() chain.Parser {
+	return s.parser
 }

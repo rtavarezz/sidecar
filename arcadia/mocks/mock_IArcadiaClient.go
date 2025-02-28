@@ -79,6 +79,51 @@ func (_c *MockIArcadiaClient_GetPayload_Call) RunAndReturn(run func(*arcadia.Get
 	return _c
 }
 
+// Ping provides a mock function with given fields:
+func (_m *MockIArcadiaClient) Ping() error {
+	ret := _m.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for Ping")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func() error); ok {
+		r0 = rf()
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockIArcadiaClient_Ping_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Ping'
+type MockIArcadiaClient_Ping_Call struct {
+	*mock.Call
+}
+
+// Ping is a helper method to define mock.On call
+func (_e *MockIArcadiaClient_Expecter) Ping() *MockIArcadiaClient_Ping_Call {
+	return &MockIArcadiaClient_Ping_Call{Call: _e.mock.On("Ping")}
+}
+
+func (_c *MockIArcadiaClient_Ping_Call) Run(run func()) *MockIArcadiaClient_Ping_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockIArcadiaClient_Ping_Call) Return(_a0 error) *MockIArcadiaClient_Ping_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockIArcadiaClient_Ping_Call) RunAndReturn(run func() error) *MockIArcadiaClient_Ping_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewMockIArcadiaClient creates a new instance of MockIArcadiaClient. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewMockIArcadiaClient(t interface {

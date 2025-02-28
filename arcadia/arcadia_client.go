@@ -17,10 +17,12 @@ const (
 	pathRegisterRollupRegister = "/arcadia/v1/rollup/register"
 	pathRegisterRollupExit     = "/arcadia/v1/rollup/exit"
 	pathGetPayload             = "/arcadia/v1/rollup/payload"
+	pathReady                  = "/readyz"
 )
 
 type IArcadiaClient interface {
 	GetPayload(payloadReq *GetPayloadRequest, sig string) (*GetPayloadResponse, error)
+	Ping() error
 }
 
 var _ IArcadiaClient = (*ArcadiaClient)(nil)
@@ -37,6 +39,31 @@ func NewArcadiaClient(logger *logrus.Entry, url string) (*ArcadiaClient, error) 
 		URL:    apiURL,
 		logger: logger,
 	}, nil
+}
+
+func (ac *ArcadiaClient) Ping() error {
+	endpoint, err := url.JoinPath(ac.URL, pathReady)
+	if err != nil {
+		return err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	if err != nil {
+		return err
+	}
+
+	client := &http.Client{}
+	resp, err := client.Do(req)
+	if err != nil {
+		ac.logger.WithError(err).Warn("unable to make http request")
+		return err
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("arcadia not not ready")
+	}
+
+	return nil
 }
 
 func (ac *ArcadiaClient) GetPayload(payloadReq *GetPayloadRequest, sig string) (*GetPayloadResponse, error) {

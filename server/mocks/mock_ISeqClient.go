@@ -4,6 +4,8 @@ package mocks
 
 import (
 	actions "github.com/AnomalyFi/hypersdk/actions"
+	chain "github.com/AnomalyFi/hypersdk/chain"
+
 	common "github.com/AnomalyFi/sidecar/common"
 
 	context "context"
@@ -71,6 +73,67 @@ func (_c *MockISeqClient_CurrentEpoch_Call) RunAndReturn(run func() uint64) *Moc
 	return _c
 }
 
+// GetRollupBlockCerts provides a mock function with given fields: ctx, chainID, height, force
+func (_m *MockISeqClient) GetRollupBlockCerts(ctx context.Context, chainID string, height uint64, force bool) (*common.RollupBlockCertInfo, error) {
+	ret := _m.Called(ctx, chainID, height, force)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRollupBlockCerts")
+	}
+
+	var r0 *common.RollupBlockCertInfo
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, uint64, bool) (*common.RollupBlockCertInfo, error)); ok {
+		return rf(ctx, chainID, height, force)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, uint64, bool) *common.RollupBlockCertInfo); ok {
+		r0 = rf(ctx, chainID, height, force)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*common.RollupBlockCertInfo)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, uint64, bool) error); ok {
+		r1 = rf(ctx, chainID, height, force)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockISeqClient_GetRollupBlockCerts_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRollupBlockCerts'
+type MockISeqClient_GetRollupBlockCerts_Call struct {
+	*mock.Call
+}
+
+// GetRollupBlockCerts is a helper method to define mock.On call
+//   - ctx context.Context
+//   - chainID string
+//   - height uint64
+//   - force bool
+func (_e *MockISeqClient_Expecter) GetRollupBlockCerts(ctx interface{}, chainID interface{}, height interface{}, force interface{}) *MockISeqClient_GetRollupBlockCerts_Call {
+	return &MockISeqClient_GetRollupBlockCerts_Call{Call: _e.mock.On("GetRollupBlockCerts", ctx, chainID, height, force)}
+}
+
+func (_c *MockISeqClient_GetRollupBlockCerts_Call) Run(run func(ctx context.Context, chainID string, height uint64, force bool)) *MockISeqClient_GetRollupBlockCerts_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(uint64), args[3].(bool))
+	})
+	return _c
+}
+
+func (_c *MockISeqClient_GetRollupBlockCerts_Call) Return(_a0 *common.RollupBlockCertInfo, _a1 error) *MockISeqClient_GetRollupBlockCerts_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockISeqClient_GetRollupBlockCerts_Call) RunAndReturn(run func(context.Context, string, uint64, bool) (*common.RollupBlockCertInfo, error)) *MockISeqClient_GetRollupBlockCerts_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // OptOutRollup provides a mock function with given fields: ctx, registration
 func (_m *MockISeqClient) OptOutRollup(ctx context.Context, registration *common.RollupRegistration) (ids.ID, uint64, error) {
 	ret := _m.Called(ctx, registration)
@@ -133,6 +196,53 @@ func (_c *MockISeqClient_OptOutRollup_Call) Return(_a0 ids.ID, _a1 uint64, _a2 e
 }
 
 func (_c *MockISeqClient_OptOutRollup_Call) RunAndReturn(run func(context.Context, *common.RollupRegistration) (ids.ID, uint64, error)) *MockISeqClient_OptOutRollup_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Parser provides a mock function with given fields:
+func (_m *MockISeqClient) Parser() chain.Parser {
+	ret := _m.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for Parser")
+	}
+
+	var r0 chain.Parser
+	if rf, ok := ret.Get(0).(func() chain.Parser); ok {
+		r0 = rf()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(chain.Parser)
+		}
+	}
+
+	return r0
+}
+
+// MockISeqClient_Parser_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Parser'
+type MockISeqClient_Parser_Call struct {
+	*mock.Call
+}
+
+// Parser is a helper method to define mock.On call
+func (_e *MockISeqClient_Expecter) Parser() *MockISeqClient_Parser_Call {
+	return &MockISeqClient_Parser_Call{Call: _e.mock.On("Parser")}
+}
+
+func (_c *MockISeqClient_Parser_Call) Run(run func()) *MockISeqClient_Parser_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockISeqClient_Parser_Call) Return(_a0 chain.Parser) *MockISeqClient_Parser_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockISeqClient_Parser_Call) RunAndReturn(run func() chain.Parser) *MockISeqClient_Parser_Call {
 	_c.Call.Return(run)
 	return _c
 }
