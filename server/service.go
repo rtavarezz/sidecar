@@ -352,7 +352,7 @@ func (s *SidecarService) handleGetPayload(w http.ResponseWriter, req *http.Reque
 		"blockNumber": getPayloadReq.BlockNumber,
 	})
 
-	// if aradia is down, fallback to local prodution
+	// if arcadia is down, fallback to local production
 	if s.arcadiaDown.Load() {
 		// payload may still managed by NodeKit, try fetching from DA
 		if getPayloadReq.BlockNumber == s.latestHeight+1 {
