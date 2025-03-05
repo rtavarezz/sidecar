@@ -149,6 +149,7 @@ func NewSeqClient(cfg *SeqClientConfig) (*SeqClient, error) {
 				cancel()
 
 				switch err {
+				case nil:
 				case context.Canceled:
 					fallthrough
 				case context.DeadlineExceeded:
