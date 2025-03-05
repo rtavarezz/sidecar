@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"time"
 
 	abls "github.com/AnomalyFi/hypersdk/crypto/bls"
 	"github.com/ava-labs/avalanchego/ids"
@@ -48,9 +49,10 @@ var (
 	chainID          = flag.String("chain-id", "0x96", "chain id of the paired rollup")
 
 	// seq
-	seqURI       = flag.String("seq-url", "http://seq.url", "seq url")
-	seqNetworkID = flag.Uint64("seq-network-id", 1337, "seq network id")
-	seqChainID   = flag.String("seq-chain-id", "2ovyyykSRhNQr3q8kZLsKwKuf1zW26cykpa8wcDN4XETxectxd", "seq chain id")
+	seqURI                = flag.String("seq-url", "http://seq.url", "seq url")
+	seqNetworkID          = flag.Uint64("seq-network-id", 1337, "seq network id")
+	seqChainID            = flag.String("seq-chain-id", "2ovyyykSRhNQr3q8kZLsKwKuf1zW26cykpa8wcDN4XETxectxd", "seq chain id")
+	seqListenBlockTimeout = flag.Duration("seq-block-timeout", 12*time.Second, "seq listen block timeout")
 
 	// celestia da
 	celestiaNamespace   = flag.String("celestia-namespace", "nodekit", "the name space chunks are submitted to")
@@ -99,7 +101,19 @@ func Main() {
 		log.WithError(err).Fatal("unable to parse SEQ chainID")
 	}
 
-	seqCli, err := server.NewSeqClient(log, *chainID, managerASK, *seqURI, uint32(*seqNetworkID), seqChainID)
+	seqCfg := server.SeqClientConfig{
+		Logger: log,
+
+		L2ChainID: *chainID,
+		Signer:    managerASK,
+
+		SEQURL:                *seqURI,
+		SEQNetworkID:          uint32(*seqNetworkID),
+		SEQChainID:            seqChainID,
+		SEQListenBlockTimeout: *seqListenBlockTimeout,
+	}
+
+	seqCli, err := server.NewSeqClient(&seqCfg)
 	if err != nil {
 		log.WithError(err).Fatal("unable to instantiate SEQ client")
 	}

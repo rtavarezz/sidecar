@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	hactions "github.com/AnomalyFi/hypersdk/actions"
@@ -36,12 +37,25 @@ type ISeqClient interface {
 
 var _ ISeqClient = (*SeqClient)(nil)
 
+type SeqClientConfig struct {
+	Logger *logrus.Entry
+
+	L2ChainID string
+	Signer    *bls.PrivateKey
+
+	SEQURL                string
+	SEQNetworkID          uint32
+	SEQChainID            ids.ID
+	SEQListenBlockTimeout time.Duration
+}
+
 type SeqClient struct {
+	cfg    *SeqClientConfig
 	logger *logrus.Entry
 
 	srpc  *srpc.JSONRPCClient
 	hrpc  *hrpc.JSONRPCClient
-	wsCli *hrpc.WebSocketClient
+	wsCli atomic.Pointer[hrpc.WebSocketClient]
 
 	signer *bls.PrivateKey
 	pubkey *bls.PublicKey
@@ -62,20 +76,14 @@ type SeqClient struct {
 	stop chan struct{}
 }
 
-func NewSeqClient(log *logrus.Entry, l2ChainID string, signer *bls.PrivateKey, uri string, networkID uint32, chainID ids.ID) (*SeqClient, error) {
-	log.Info("initializing SEQ", "url", uri, "chainID", chainID, "sk", signer)
-	hcli := hrpc.NewJSONRPCClient(uri)
-	scli := srpc.NewJSONRPCClient(uri, networkID, chainID)
+func NewSeqClient(cfg *SeqClientConfig) (*SeqClient, error) {
+	cfg.Logger = cfg.Logger.WithField("actor", "seqClient")
+
+	cfg.Logger.Info("initializing SEQ", "url", cfg.SEQURL, "chainID", cfg.SEQChainID, "sk", cfg.Signer)
+	hcli := hrpc.NewJSONRPCClient(cfg.SEQURL)
+	scli := srpc.NewJSONRPCClient(cfg.SEQURL, cfg.SEQNetworkID, cfg.SEQChainID)
 	parser, err := scli.Parser(context.TODO())
 	if err != nil {
-		return nil, err
-	}
-
-	wsCli, err := hrpc.NewWebSocketClient(uri, hrpc.DefaultHandshakeTimeout, pubsub.MaxPendingMessages, pubsub.MaxReadMessageSize)
-	if err != nil {
-		return nil, err
-	}
-	if err := wsCli.RegisterBlocks(); err != nil {
 		return nil, err
 	}
 
@@ -86,48 +94,70 @@ func NewSeqClient(log *logrus.Entry, l2ChainID string, signer *bls.PrivateKey, u
 		return nil, err
 	}
 
-	signerPubkey := bls.PublicFromPrivateKey(signer)
+	signerPubkey := bls.PublicFromPrivateKey(cfg.Signer)
 
-	l2ChainIDBig, err := hexutil.DecodeBig(l2ChainID)
+	l2ChainIDBig, err := hexutil.DecodeBig(cfg.L2ChainID)
 	if err != nil {
 		return nil, err
 	}
 	namespace := binary.LittleEndian.AppendUint64(nil, l2ChainIDBig.Uint64())
 
 	client := SeqClient{
-		logger: log,
+		cfg:    cfg,
+		logger: cfg.Logger,
 
 		srpc:   scli,
 		hrpc:   hcli,
-		wsCli:  wsCli,
-		signer: signer,
+		wsCli:  atomic.Pointer[hrpc.WebSocketClient]{},
+		signer: cfg.Signer,
 		pubkey: signerPubkey,
 
 		Namespace: namespace,
 
 		parser:      parser,
-		ChainID:     chainID,
-		NetworkID:   networkID,
+		ChainID:     cfg.SEQChainID,
+		NetworkID:   cfg.SEQNetworkID,
 		epochNumber: epochNumber,
 
 		stop: stopSig,
 	}
 
+	if err := client.instantiateWSClient(); err != nil {
+		return nil, err
+	}
+
 	// keep track of head of SEQ, this is used for calculating `Slot` in SubmitBlock to Baton
 	go func() {
 		ctx := context.Background()
+		// TODO: possibly can be replaced by a ratelimiter
+		var lastLitenBlockAt time.Time
 		for {
 			select {
 			case <-stopSig:
-				log.Info("stopping as receiving stop signal")
+				cfg.Logger.Info("stopping as receiving stop signal")
 				return
 			default:
-				bctx, cancel := context.WithTimeout(ctx, 3*SeqBlockTime)
+				if time.Since(lastLitenBlockAt) < 2*time.Second {
+					continue
+				}
+
+				wsCli := client.wsCli.Load()
+
+				lastLitenBlockAt = time.Now()
+				bctx, cancel := context.WithTimeout(ctx, cfg.SEQListenBlockTimeout)
 				blk, _, _, _, err := wsCli.ListenBlock(bctx, parser)
 				cancel()
-				if err != nil {
-					log.Error("unable to listen block", "err", err)
+
+				switch err {
+				case context.Canceled:
+					fallthrough
+				case context.DeadlineExceeded:
+					cfg.Logger.Error("unable to listen block", "err", err)
 					continue
+				default:
+					if err := client.instantiateWSClient(); err != nil {
+						cfg.Logger.WithError(err).Error("unable to instantiate ws client")
+					}
 				}
 
 				client.blockHeadL.Lock()
@@ -407,7 +437,9 @@ func (s *SeqClient) Pubkey() []byte {
 }
 
 func (s *SeqClient) submitAndWaitTx(ctx context.Context, tx *chain.Transaction) (ids.ID, *chain.Result, error) {
-	if err := s.wsCli.RegisterTx(tx); err != nil {
+	wsCli := s.wsCli.Load()
+
+	if err := wsCli.RegisterTx(tx); err != nil {
 		s.logger.WithError(err).Debug("unable to send tx")
 		return ids.Empty, nil, err
 	}
@@ -422,7 +454,7 @@ listenTx:
 			s.logger.WithError(err).Debug("time out waiting on tx")
 			return ids.Empty, nil, err
 		default:
-			txID, dErr, result, err := s.wsCli.ListenTx(ctx)
+			txID, dErr, result, err := wsCli.ListenTx(ctx)
 			if dErr != nil {
 				return ids.Empty, nil, dErr
 			}
@@ -441,4 +473,17 @@ listenTx:
 
 func (s *SeqClient) Parser() chain.Parser {
 	return s.parser
+}
+
+func (s *SeqClient) instantiateWSClient() error {
+	wsCli, err := hrpc.NewWebSocketClient(s.cfg.SEQURL, hrpc.DefaultHandshakeTimeout, pubsub.MaxPendingMessages, pubsub.MaxReadMessageSize)
+	if err != nil {
+		return err
+	}
+	if err := wsCli.RegisterBlocks(); err != nil {
+		return err
+	}
+
+	s.wsCli.Store(wsCli)
+	return nil
 }

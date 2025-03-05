@@ -14,6 +14,7 @@ services:
       - "--seq-url=${SEQ_URL}"
       - "--seq-network-id=${SEQ_NETWORK_ID}"
       - "--seq-chain-id=${SEQ_CHAIN_ID}"
+      - "--seq-block-timeout=${SEQ_BLOCK_TIMEOUT}"
       - "--celestia-namespace=${CELESTIA_NAMESPACE}"
       - "--celestia-url=${CELESTIA_RPC_URL}"
       - "--celestia-access-token=${CELESTIA_ACCESS_TOKEN}"
