@@ -137,7 +137,7 @@ func NewSeqClient(cfg *SeqClientConfig) (*SeqClient, error) {
 				cfg.Logger.Info("stopping as receiving stop signal")
 				return
 			default:
-				if time.Since(lastLitenBlockAt) < 2*time.Second {
+				if time.Since(lastLitenBlockAt) < 500*time.Millisecond {
 					continue
 				}
 
@@ -152,9 +152,10 @@ func NewSeqClient(cfg *SeqClientConfig) (*SeqClient, error) {
 				case context.Canceled:
 					fallthrough
 				case context.DeadlineExceeded:
-					cfg.Logger.Error("unable to listen block", "err", err)
+					cfg.Logger.WithError(err).Error("context cancelled on listening block")
 					continue
 				default:
+					client.logger.WithError(err).Error("error listening block")
 					if err := client.instantiateWSClient(); err != nil {
 						cfg.Logger.WithError(err).Error("unable to instantiate ws client")
 					}
